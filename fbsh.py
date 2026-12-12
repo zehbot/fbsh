@@ -430,7 +430,15 @@ def consumption_lines(devices: list[dict], timestamp_ns: int) -> list[str]:
             continue
         measurement = device["name"] or device["ain"]
         measurement = measurement.replace(",", "\\,").replace(" ", "\\ ")
-        lines.append(f"{measurement} consumption={repr(float(meter['watts']))} {timestamp_ns}")
+        fields = [f"consumption={repr(float(meter['watts']))}"]
+        # Auch im Verbrauchs-Bucket: ohne Schaltzustand ist "aus" nicht von
+        # "kein Strom" zu unterscheiden.
+        switch = device.get("switch") or {}
+        if switch.get("state") is not None:
+            fields.append(f"state={1 if switch['state'] else 0}")
+        if device.get("present") is not None:
+            fields.append(f"present={1 if device['present'] else 0}")
+        lines.append(f"{measurement} {','.join(fields)} {timestamp_ns}")
     return lines
 
 
