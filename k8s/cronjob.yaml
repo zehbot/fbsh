@@ -28,7 +28,7 @@ spec:
             runAsUser: 10001
           containers:
             - name: fbsh
-              image: inkassodeppen/fbsh:0.1.0
+              image: inkassodeppen/fbsh:0.1.1
               args: ["collect"]
               envFrom:
                 - secretRef:
