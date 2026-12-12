@@ -416,6 +416,12 @@ class CollectTest(unittest.TestCase):
         self.assertIn("power=5.0", socket)
         self.assertNotIn("temp=", socket, "no temperature sensor on this socket")
 
+        # Schaltzustand gehoert in die Zeile: "aus" und "kein Strom" sind
+        # sonst nicht zu unterscheiden.
+        self.assertIn("state=1", plug, "plug is switched on in the fixture")
+        self.assertIn("state=0", socket, "socket is switched off in the fixture")
+        self.assertIn("present=1", socket)
+
     def test_writes_to_the_v2_endpoint(self):
         code, out, _ = self.run_cli("collect")
         self.assertEqual(code, 0)

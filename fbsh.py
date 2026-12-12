@@ -404,6 +404,13 @@ def influx_lines(devices: list[dict], timestamp_ns: int) -> list[str]:
             battery = thermostat.get("battery")
         if battery is not None:
             fields.append(f"battery={repr(float(battery))}")
+        # Schaltzustand und Erreichbarkeit: ohne diese Felder sind "Steckdose
+        # aus" und "Geraet ohne Strom" in den Daten nicht zu unterscheiden.
+        switch = device.get("switch") or {}
+        if switch.get("state") is not None:
+            fields.append(f"state={1 if switch['state'] else 0}")
+        if device.get("present") is not None:
+            fields.append(f"present={1 if device['present'] else 0}")
         if not fields:
             continue
         measurement = device["name"] or device["ain"]
