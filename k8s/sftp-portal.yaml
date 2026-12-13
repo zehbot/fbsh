@@ -15,8 +15,10 @@
 #   secret/sftp-portal-auth          DUFS_AUTH=user:passwort@/
 #   secret/sftp-portal-tls           tls.crt, tls.key (Wildcard *.hase10.de)
 #
-# Spiegel des SFTP-Servers. local-path reicht: die Daten sind ersetzbar,
-# ein Node-Ausfall kostet nur einen erneuten Sync.
+# Spiegel des SFTP-Servers. Bewusst getrennt vom Original-Volume
+# (sftp-keybased-data-pvc, ReadWriteOnce): eine Kopie kostet Platz, aber
+# kein Kopplungsrisiko. 5Gi reichen fuer 90 Tage Archive mit Reserve.
+# Die Daten sind ersetzbar - ein Node-Ausfall kostet nur einen neuen Sync.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -27,7 +29,7 @@ spec:
     - ReadWriteOnce
   resources:
     requests:
-      storage: 3Gi
+      storage: 5Gi
 ---
 # Holt alle 5 Minuten den Stand des Servers in das Volume.
 # Das rclone-Image ist scratch-basiert: keine Shell, nur rclone.

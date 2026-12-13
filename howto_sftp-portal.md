@@ -162,7 +162,7 @@ und ist nicht erreichbar.
 |---|---|
 | Sync-Takt | `schedule` im CronJob `sftp-sync` |
 | Ausschluesse | `args` des CronJob |
-| Speicher | PVC `sftp-data`, 3Gi, Default-StorageClass (local-path) |
+| Speicher | PVC `sftp-data`, 5Gi, Default-StorageClass |
 | Sync-Log | `kubectl -n sftp logs job/<jobname>` |
 | Portal-Log | `kubectl -n sftp logs deploy/sftp-portal` |
 
@@ -177,6 +177,11 @@ und ist nicht erreichbar.
   keine Daten, nur den Spiegel im Cluster.
 - **Der Sync laeuft alle 5 Minuten**, ein gerade hochgeladenes Archiv ist
   also bis zu 5 Minuten unsichtbar.
+- **Das Original-Volume wird nicht mitbenutzt.** `sftp-keybased-data-pvc`
+  (128Gi, Longhorn) ist `ReadWriteOnce`, also nur von Pods auf **einem**
+  Knoten nutzbar. Ein gemeinsames Mounten wuerde das Portal an den Knoten des
+  SFTP-Pods ketten — wandert der Pod, haengt das Volume um und das Portal
+  scheitert. Die Kopie ist der robustere Weg.
 - **Nur Heimnetz.** Fuer Zugriff aus dem Gastnetz (192.168.181.0/24) muesste
   eine Route oder ein zweiter Weg dazukommen — bewusst noch nicht gebaut.
 - **Kein HTTP auf Port 80.** Die URL muss mit `https://` aufgerufen werden;
