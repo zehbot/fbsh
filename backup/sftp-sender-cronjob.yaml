@@ -1,0 +1,52 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: sftp-sender
+  namespace: fbsh
+spec:
+  schedule: "30 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+          - name: sender
+            image: alpine:3.18
+            command:
+              - "sh"
+              - "-c"
+              - |
+                echo "Preparing SSH credentials..."
+                apk add --no-cache openssh-client > /dev/null
+                cp /etc/secret/id_rsa /tmp/id_rsa
+                chmod 600 /tmp/id_rsa
+                
+                echo "Uploading new backups from /backup/a and /backup/b..."
+                scp -i /tmp/id_rsa -o StrictHostKeyChecking=no /backup/a/influx*tar* /backup/b/influx*tar* sftp@192.168.179.63:/home/sftp/
+                
+                echo "Cleaning up files older than 90 days on remote SFTP server..."
+                ssh -i /tmp/id_rsa -o StrictHostKeyChecking=no sftp@192.168.179.63 "find /home/sftp/ -type f -name 'influx*tar*' -mtime +90 -delete"
+                
+                echo "SFTP backup and remote cleanup completed successfully!"
+            volumeMounts:
+            - name: backup-vol-a
+              mountPath: /backup/a
+            - name: backup-vol-b
+              mountPath: /backup/b
+            - name: secret-vol
+              mountPath: /etc/secret
+              readOnly: true
+          volumes:
+          - name: backup-vol-a
+            persistentVolumeClaim:
+              claimName: "influx-backup-a"
+          - name: backup-vol-b
+            persistentVolumeClaim:
+              claimName: "influx-backup-b"
+          - name: secret-vol
+            secret:
+              secretName: "ssh-key-secret"

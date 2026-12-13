@@ -1,0 +1,37 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: sftp-backup-cleanup
+  namespace: fbsh
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+          - name: cleaner
+            image: alpine:3.18
+            command:
+              - "sh"
+              - "-c"
+              - |
+                echo "Starting cleanup of files older than 90 days in /backup/a and /backup/b..."
+                find /backup/a /backup/b -type f -mtime +90 -print -exec rm -f {} \;
+                echo "Cleanup completed successfully!"
+            volumeMounts:
+            - name: backup-vol-a
+              mountPath: /backup/a
+            - name: backup-vol-b
+              mountPath: /backup/b
+          volumes:
+          - name: backup-vol-a
+            persistentVolumeClaim:
+              claimName: "influx-backup-a"
+          - name: backup-vol-b
+            persistentVolumeClaim:
+              claimName: "influx-backup-b"
