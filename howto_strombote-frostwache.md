@@ -68,8 +68,16 @@ influx auth create --org <orgID> --read-bucket <bucket-id> \
   --description "strombote/frostwache read"
 ```
 
-Die Dateien liegen auf dem Pi unter `/root/migration/` (600, root) — nicht
-auf cbot15, denn cbot15 ist aus dem Heimnetz nicht erreichbar:
+Die Dateien werden **live von cbot15** gelesen — ueber den Pi als Sprungbrett.
+Der Pi braucht dafuer keine Zugangsdaten, er reicht nur die TCP-Verbindung
+durch:
+
+```bash
+ssh -J root@192.168.179.5 root@192.168.181.15 hostname
+```
+
+`private/watcher-secrets.sh` macht genau das. Ist der Tunnel nicht da, faellt
+es auf die Kopien unter `/root/migration/` auf dem Pi zurueck:
 
 ```
 /root/migration/strombote-env          vorher /etc/strombote/env
