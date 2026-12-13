@@ -60,8 +60,9 @@ Binary, kann Suche (`--allow-search`), Basic Auth (`DUFS_AUTH`), TLS
 
 Ein NodePort liegt im Bereich 30000–32767, die URL haette also immer einen
 Port. `type: LoadBalancer` laesst ServiceLB (klipper) den Port **443** per
-hostPort auf jedem Knoten binden — damit geht `https://sftp-backup.hase10.de`
-ohne Portangabe, und ein Knotenausfall ist egal.
+hostPort auf jedem der drei Knoten binden — damit geht
+`https://sftp-backup.hase10.de` ohne Portangabe, und ein Knotenausfall ist
+kein Ausfall des Portals.
 
 Das offizielle `rclone/rclone`-Image ist scratch-basiert — es gibt **kein
 `/bin/sh`** darin. Deshalb kein Shell-Loop im Container, sondern ein
@@ -149,9 +150,13 @@ nach Ablauf des Zertifikats in eine Browser-Warnung.
 
 ## DNS
 
-`sftp-backup.hase10.de  A  192.168.179.90` — ein k3s-Knoten. Weil
-ServiceLB auf **allen** vier Knoten (`.90`–`.93`) Port 443 bindet, kann der
-Record jederzeit auf einen anderen Knoten zeigen.
+`sftp-backup.hase10.de  A  192.168.179.91` — der Knoten `rabbit91`. Der Cluster
+hat genau drei Server (`rabbit91`/`92`/`93`, alle control-plane). Weil
+ServiceLB auf **allen** Knoten Port 443 bindet, kann der Record jederzeit auf
+`.92` oder `.93` zeigen.
+
+**Nicht** `.90` verwenden: dort antwortet nur Port 6443, das ist eine API-VIP
+und kein Knoten — ServiceLB bindet dort nichts.
 
 Im Heimnetz aufloesbar; von aussen zeigt der Name auf eine private Adresse
 und ist nicht erreichbar.
