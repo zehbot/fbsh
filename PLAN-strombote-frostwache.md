@@ -41,42 +41,64 @@ zurecht, weil es im selben Netz wie die WAF steht.
 
 Damit gibt es drei Wege:
 
+### Der gemessene Befund
+
+`cbot15` (192.168.181.15) erreicht weder den Cluster (192.168.179.91) noch
+die InfluxDB (192.168.179.67) — beide Netze sind gegeneinander dicht. Der Pi
+ist heute die Bruecke, weil Apache als Proxy arbeitet und auf beiden
+Interfaces ein Bein hat, nicht weil geroutet wird.
+
+Umgekehrt gilt dasselbe: ein Pod im Cluster (179) kommt **nicht** an die WAF
+auf `192.168.181.13` (181). Die WAF bindet ausschliesslich auf `.181.13` und
+`127.0.0.1` — fuer den Cluster ist sie nicht existent.
+
+Daraus folgen genau drei Moeglichkeiten.
+
+### B — WAF zusaetzlich auf 192.168.179.5 binden (Empfehlung)
+
+Im bestehenden Vhost eine zweite Adresse:
+
+```apache
+<VirtualHost 192.168.181.13:443 192.168.179.5:443 127.0.0.1:443>
+```
+
+- Vorteil: **eine Zeile**, kein Code, keine neue Komponente. Dieselbe
+  WAF-Instanz bedient dann beide Netze. ModSecurity, mTLS und die
+  Token-Injektion bleiben unveraendert.
+- Nachteil: die WAF haengt weiter am Pi — der bleibt SPOF fuer den Datenpfad.
+- Voraussetzung: `SSLVerifyClient require` gilt auch dort; die Pods brauchen
+  das Client-Zertifikat als Secret.
+
+### C — WAF als eigener Workload in den k3s (Vorschlag aus der Diskussion)
+
+Klingt verlockend, ist aber **kein reiner IP-Wechsel**:
+
+1. Der Container muss den ganzen Vhost nachbilden: Serverzertifikat,
+   Client-CA, `SSLVerifyClient require`, die CN-Pruefung auf `mailclaw`
+   (per mod_rewrite, nicht per Require), Token-Injektion aus `apache-influx.conf`,
+   die Routen `/influx/api/v2/query` (nur POST), `/influx/health` (nur GET)
+   und `/fritz/` (nur lesende SOAP-Actions gegen 192.168.179.1:49000).
+2. Die Client-Seite aendert tatsaechlich nur `WAF_HOST` — die Zertifikate
+   bleiben gueltig, weil dieselbe CA weiterverwendet wird.
+3. **Aber:** damit bricht `mailclaw` auf cbot15. Es steht im Gastnetz und
+   kommt nicht an den Cluster. Die WAF muesste also mitwandern, oder mailclaw
+   gleich mit — das ist ein eigenes Vorhaben, kein Nebeneffekt.
+4. Der Pi bleibt SPOF fuer die Zertifikatserneuerung (certbot/DNS-01).
+
+C lohnt sich, wenn ohnehin alles ins Heimnetz zieht. Fuer den Umzug von
+Strombote und Frostwache ist es der falsche Hebel: er koppelt zwei Vorhaben.
+
 ### A — Direkt gegen InfluxDB
 
-`http://192.168.179.67:8086` mit einem Read-Token auf `bucket01`.
-Genau so arbeitet der fbsh-Collector schon, das Secret existiert also
-bereits im Namespace.
+`http://192.168.179.67:8086` mit Read-Token.
 
-- Vorteil: keine Netzwerkfrage, keine Zertifikatsverteilung, weniger Teile
-- Nachteil: umgeht die WAF. Der Token liegt als Secret im Cluster und ist
-  nur lesend auf `bucket01` gescopet — akzeptabel, wenn man das bewusst
-  entscheidet.
-- Aufwand: **Code-Aenderung noetig.** `flux_query()` in `strombote.py`
-  postet fest auf `/influx/api/v2/query` ueber mTLS und kennt weder
-  `INFLUX_URL` noch `INFLUX_TOKEN`. Rund 15 Zeilen plus Tests, in beiden
-  Diensten (frostwache importiert dieselbe Funktion).
+- Aufwand: **Code-Aenderung.** `flux_query()` postet fest auf
+  `/influx/api/v2/query` ueber mTLS und kennt weder `INFLUX_URL` noch
+  `INFLUX_TOKEN`. Rund 15 Zeilen plus Tests, in beiden Diensten.
+- Nachteil: die WAF faellt aus dem Datenpfad.
 
-### B — WAF auf dem Heimnetz mitveroeffentlichen (Empfehlung)
-
-Ein zweiter `VirtualHost 192.168.179.5:443` mit derselben mTLS-Konfiguration.
-
-- Vorteil: WAF bleibt im Datenpfad, ModSecurity weiter aktiv
-- Nachteil: die WAF bekommt eine zweite Angriffsflaeche, und `.179.5` ist
-  die wlan-Adresse — die ist heute schon instabil (siehe unten)
-- Aufwand: **keine Code-Aenderung.** Ein zweiter Vhost auf dem Pi, Kopie
-  von `010-waf.conf` mit `192.168.179.5:443` statt `192.168.181.13:443`.
-  Die drei Zertifikatsdateien werden als Secret in den Pod gemountet.
-
-### C — Routing zwischen den Netzen freischalten
-
-`ip_forward=1` plus Route.
-
-- Faellt aus: widerspricht der bestehenden Haertungsvorgabe.
-
-**Empfehlung: B.** Sie kostet null Zeilen Code und laesst den Datenpfad
-genau so, wie er heute laeuft — der Umzug soll nichts aendern, was man nicht
-aendern muss. A bleibt der spaetere Weg, wenn die WAF ohnehin aus dem
-Datenpfad soll; dann aber als eigenes Vorhaben mit Tests.
+**Empfehlung: B.** Eine Zeile Apache gegen null Zeilen Code — und der
+Datenpfad bleibt genau der, der heute schon funktioniert.
 
 ## 4. Zielbild
 
@@ -158,8 +180,9 @@ sichern — das geht mit dem bestehenden SFTP-Backup.
 
 ## 9. Offene Fragen
 
-1. **Influx-Zugriff**: B (WAF-Vhost auf `.179.5`, empfohlen) oder A (direkt
-   mit Token, Code-Aenderung)? Ohne diese Antwort ist der Rest nur Geruest.
+1. **Influx-Zugriff**: B (eine Zeile im WAF-Vhost, empfohlen) — oder soll die
+   WAF gleich in den Cluster und mailclaw mitwandern (C)? Bei C verschiebt
+   sich der Aufwand um Wochen, nicht um Stunden.
 2. **Registry**: weiter `inkassodeppen/...` auf Docker Hub, oder lokal in die
    Knoten importieren wie im `container_howto.md` beschrieben?
 3. **Cutover-Fenster**: Wann? Beide Dienste verschicken Alarme; ein Fenster
