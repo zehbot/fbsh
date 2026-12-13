@@ -1,32 +1,29 @@
 # /home/cbot/fbsh/k8s/sftp-portal.yaml
 #
 # Web-Portal fuer den SFTP-Backup-Server: browsen, suchen, herunterladen.
-# Doku: howto_sftp-portal.md
+# Laeuft komplett im Cluster, ohne Proxy davor. Doku: howto_sftp-portal.md
 #
 # Keine echten Werte in dieser Datei (Projektregel). Was fehlt, wird
-# einmalig von Hand angelegt:
+# einmalig von Hand angelegt - siehe private/sftp-portal-setup.sh:
 #
-#   kubectl -n sftp-portal create configmap sftp-portal-settings \
-#     --from-literal=SFTP_HOST=sftp.example.org --from-literal=SFTP_USER=example_user
-#   kubectl -n sftp-portal create configmap sftp-portal-known-hosts \
-#     --from-file=known_hosts=./known_hosts
-#   kubectl -n sftp-portal create secret generic sftp-portal-key \
-#     --from-file=id_rsa=./id_rsa
-#   kubectl -n sftp-portal create secret generic sftp-portal-auth \
-#     --from-literal=DUFS_AUTH='user:passwort@/'
+#   configmap/sftp-portal-settings   SFTP_HOST, SFTP_USER
+#   configmap/sftp-portal-known-hosts
+#   secret/sftp-portal-key           id_rsa
+#   secret/sftp-portal-auth          DUFS_AUTH=user:passwort@/
+#   secret/sftp-portal-tls           tls.crt, tls.key (Wildcard *.hase10.de)
 #
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: sftp-portal
+  name: sftp
 ---
 # Spiegel des SFTP-Servers. local-path reicht: die Daten sind ersetzbar,
 # ein Node-Ausfall kostet nur einen erneuten Sync.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: sftp-portal-data
-  namespace: sftp-portal
+  name: sftp-data
+  namespace: sftp
 spec:
   accessModes:
     - ReadWriteOnce
@@ -40,7 +37,7 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: sftp-sync
-  namespace: sftp-portal
+  namespace: sftp
 spec:
   schedule: "*/5 * * * *"
   concurrencyPolicy: Forbid
@@ -105,7 +102,7 @@ spec:
           volumes:
             - name: data
               persistentVolumeClaim:
-                claimName: sftp-portal-data
+                claimName: sftp-data
             - name: key
               projected:
                 defaultMode: 0400
@@ -125,7 +122,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: sftp-portal
-  namespace: sftp-portal
+  namespace: sftp
   labels:
     app: sftp-portal
 spec:
@@ -147,14 +144,18 @@ spec:
         fsGroup: 1000
       containers:
         - name: portal
-          image: sigoden/dufs:0.47.0
+          image: sigoden/dufs:v0.47.0
           args:
             - /data
             - -b
             - 0.0.0.0
             - -p
-            - "8080"
+            - "8443"
             - --allow-search
+            - --tls-cert
+            - /tls/tls.crt
+            - --tls-key
+            - /tls/tls.key
           env:
             - name: DUFS_AUTH
               valueFrom:
@@ -162,16 +163,19 @@ spec:
                   name: sftp-portal-auth
                   key: DUFS_AUTH
           ports:
-            - name: http
-              containerPort: 8080
+            - name: https
+              containerPort: 8443
           readinessProbe:
             tcpSocket:
-              port: http
+              port: https
             initialDelaySeconds: 3
             periodSeconds: 15
           volumeMounts:
             - name: data
               mountPath: /data
+              readOnly: true
+            - name: tls
+              mountPath: /tls
               readOnly: true
           resources:
             requests:
@@ -182,19 +186,24 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: sftp-portal-data
+            claimName: sftp-data
+        - name: tls
+          secret:
+            secretName: sftp-portal-tls
+            defaultMode: 0400
 ---
+# LoadBalancer statt NodePort: ServiceLB (klipper) bindet Port 443 auf
+# jedem Knoten, damit https://sftp-backup.hase10.de ohne Portangabe geht.
 apiVersion: v1
 kind: Service
 metadata:
   name: sftp-portal
-  namespace: sftp-portal
+  namespace: sftp
 spec:
-  type: NodePort
+  type: LoadBalancer
   selector:
     app: sftp-portal
   ports:
-    - name: http
-      port: 80
-      targetPort: http
-      nodePort: 30080
+    - name: https
+      port: 443
+      targetPort: https

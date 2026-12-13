@@ -1,8 +1,11 @@
 # Backup-Portal im k3s
 
 Ein Web-Portal fuer den SFTP-Backup-Server: Verzeichnisse browsen, Dateien
-suchen und herunterladen. Erreichbar im Heimnetz unter
-`https://sftp-backup.hase10.de`.
+suchen und herunterladen. Laeuft als Pod im Heimnetz-Cluster, erreichbar
+unter `https://sftp-backup.hase10.de`.
+
+Kein Proxy davor, kein Umweg ueber den Pi — der Service terminiert TLS
+selbst.
 
 ## Warum nicht `sftp_backup`
 
@@ -12,44 +15,53 @@ Der Name mit Unterstrich ist technisch nicht verwendbar:
 - Let's Encrypt stellt fuer Namen mit `_` kein Zertifikat aus.
 - TLS-SNI (RFC 6066) kann solche Namen nicht uebertragen.
 
-Deshalb heisst das Portal **`sftp-backup.hase10.de`**. Das vorhandene
-Wildcard-Zertifikat `*.hase10.de` deckt den Namen ohne Zusatzaufwand ab.
+Deshalb **`sftp-backup.hase10.de`**. Das Wildcard-Zertifikat `*.hase10.de`
+deckt den Namen ab.
 
 ## Aufbau
 
 ```
 Browser
-  |  HTTPS, Basic Auth (Wildcard *.hase10.de)
+  |  HTTPS, Basic Auth
   v
-Apache auf dem Pi (192.168.179.5:443)     Vhost 030, Terminierung TLS
-  |  HTTP, balancer ueber vier k3s-Knoten
+192.168.179.9x:443                 ServiceLB bindet 443 auf jedem Knoten
+  |
   v
-NodePort 30080  ->  Pod sftp-portal
-                      dufs 0.47  (UI, Suche, Download, Basic Auth)  :8080
-                        |
-                        v  liest readOnly
-                      PVC sftp-portal-data  <--  CronJob sftp-sync (*/5)
-                                                    |
-                                                    | SFTP
-                                                    v
-                                          Backup-Server (Port 22)
+Service sftp-portal (LoadBalancer)  ->  Pod sftp-portal / Namespace sftp
+                                            dufs v0.47 (TLS, Suche, Auth)
+                                              |
+                                              v  readOnly
+                                            PVC sftp-data
+                                              ^
+                                              |  rclone sync
+                                            CronJob sftp-sync (*/5)
+                                              |
+                                              | SFTP
+                                              v
+                                    Backup-Server Port 22
 ```
 
-Der Cluster kommt an die Dateien **nur ueber SFTP**. Auf dem Backup-Server
-gibt es kein NFS (Port 2049 und 111 sind zu). Der CronJob spiegelt deshalb
-den Inhalt per `rclone` in ein PersistentVolume, `dufs` liest von dort.
+Der Cluster kommt an die Dateien **nur ueber SFTP**: auf dem Backup-Server
+gibt es kein NFS (Port 2049 und 111 sind zu). Der CronJob spiegelt den
+Inhalt per `rclone` in ein PersistentVolume, `dufs` liest von dort.
 
 Ausgeschlossen werden `/.ssh/**` (nie oeffentlich), `/.ash_history` und
 `/lost+found/**`.
 
 ### Warum dufs und nicht filebrowser
 
-filebrowser war die naheliegende Wahl (schickes UI, Suche), ist aber seit
-2026-09-01 **archiviert** und bekommt keine Sicherheitsfixes mehr; in der
-aktuellen Version greift ausserdem `--noauth` nicht mehr. `dufs` ist
-aktiv gepflegt, ein einzelnes statisches Binary, kann Suche
-(`--allow-search`), Basic Auth (`DUFS_AUTH`) und ist standardmaessig
-read-only.
+filebrowser war die naheliegende Wahl, ist aber seit 2026-09-01
+**archiviert** (keine Sicherheitsfixes) und `--noauth` greift in der
+aktuellen Version nicht mehr. `dufs` ist aktiv gepflegt, ein statisches
+Binary, kann Suche (`--allow-search`), Basic Auth (`DUFS_AUTH`), TLS
+(`--tls-cert`) und ist standardmaessig read-only.
+
+### Warum LoadBalancer und nicht NodePort
+
+Ein NodePort liegt im Bereich 30000–32767, die URL haette also immer einen
+Port. `type: LoadBalancer` laesst ServiceLB (klipper) den Port **443** per
+hostPort auf jedem Knoten binden — damit geht `https://sftp-backup.hase10.de`
+ohne Portangabe, und ein Knotenausfall ist egal.
 
 Das offizielle `rclone/rclone`-Image ist scratch-basiert — es gibt **kein
 `/bin/sh`** darin. Deshalb kein Shell-Loop im Container, sondern ein
@@ -57,55 +69,57 @@ CronJob, der `rclone sync` direkt aufruft.
 
 ## Installation
 
-Alles in `k8s/sftp-portal.yaml`. Die echten Werte stehen bewusst nicht im
-Manifest, sondern werden einmalig angelegt:
+Alles in `k8s/sftp-portal.yaml`, Namespace `sftp`. Die echten Werte stehen
+bewusst nicht im Manifest, sondern werden einmalig angelegt:
 
 ```bash
-kubectl create namespace sftp-portal --dry-run=client -o yaml | kubectl apply -f -
+kubectl create namespace sftp --dry-run=client -o yaml | kubectl apply -f -
 
 ssh-keyscan -t ed25519,rsa <sftp-host> > /tmp/known_hosts
 
-kubectl -n sftp-portal create configmap sftp-portal-known-hosts \\
+kubectl -n sftp create configmap sftp-portal-known-hosts \\
   --from-file=known_hosts=/tmp/known_hosts \\
   --dry-run=client -o yaml | kubectl apply -f -
 
-kubectl -n sftp-portal create configmap sftp-portal-settings \\
+kubectl -n sftp create configmap sftp-portal-settings \\
   --from-literal=SFTP_HOST=<sftp-host> \\
   --from-literal=SFTP_USER=<sftp-user> \\
   --dry-run=client -o yaml | kubectl apply -f -
 
-kubectl -n sftp-portal create secret generic sftp-portal-key \\
+kubectl -n sftp create secret generic sftp-portal-key \\
   --from-file=id_rsa=$HOME/.ssh/<key> \\
   --dry-run=client -o yaml | kubectl apply -f -
 
-kubectl -n sftp-portal create secret generic sftp-portal-auth \\
+kubectl -n sftp create secret generic sftp-portal-auth \\
   --from-literal=DUFS_AUTH='<user>:<passwort>@/' \\
   --dry-run=client -o yaml | kubectl apply -f -
+
+kubectl -n sftp create secret tls sftp-portal-tls \\
+  --cert=<fullchain.pem> --key=<privkey.pem>
 
 kubectl apply -f k8s/sftp-portal.yaml
 ```
 
-Der erste Sync laesst sich sofort ausloesen, statt auf den naechsten
-5-Minuten-Takt zu warten:
+Der erste Sync laesst sich sofort ausloesen:
 
 ```bash
-kubectl -n sftp-portal create job --from=cronjob/sftp-sync sftp-sync-initial
-kubectl -n sftp-portal logs -f job/sftp-sync-initial
+kubectl -n sftp create job --from=cronjob/sftp-sync sftp-sync-initial
+kubectl -n sftp logs -f job/sftp-sync-initial
 ```
 
 ## Pruefen
 
 ```bash
-kubectl -n sftp-portal get pods,cronjob,pvc
-kubectl -n sftp-portal logs job/sftp-sync-initial --tail=20
-kubectl -n sftp-portal exec deploy/sftp-portal -- ls /data | head
-kubectl -n sftp-portal get svc sftp-portal
+kubectl -n sftp get pods,svc,cronjob,pvc
+kubectl -n sftp logs job/sftp-sync-initial --tail=20
+kubectl -n sftp exec deploy/sftp-portal -- ls /data | head
+kubectl -n kube-system get pods | grep svclb     # ServiceLB muss laufen
 ```
 
-Erwartet: PVC `Bound`, Pod `Running`, im Log `Transferred` und
-`Errors: 0`, in `/data` die Archive, der Service zeigt `30080:3xxxx/TCP`.
+Erwartet: PVC `Bound`, Pod `Running`, Service `TYPE LoadBalancer`, im Log
+`Transferred` und `Errors: 0`.
 
-Danach im Heimnetz:
+Dann:
 
 ```bash
 curl -u <user>:<passwort> -o /dev/null -w "%{http_code}\\n" https://sftp-backup.hase10.de/
@@ -114,27 +128,34 @@ curl -u <user>:<passwort> -o /dev/null -w "%{http_code}\\n" https://sftp-backup.
 | Code | Bedeutung |
 |---|---|
 | `200` | Kette steht |
-| `401` | Passwort falsch (Apache oder dufs) |
-| `503` | NodePort nicht erreichbar — Service fehlt oder klipper-lb laeuft nicht |
+| `401` | Passwort falsch (dufs) |
+| `000` / Timeout | Port 443 nicht gebunden — ServiceLB pruefen |
 
-## Apache auf dem Pi
+## Zertifikat
 
-`/etc/apache2/sites-available/030-sftp-backup.conf`, aktiviert mit
-`a2ensite 030-sftp-backup`. Nutzt das Wildcard-Zertifikat aus
-`/etc/letsencrypt/live/hase10-wildcard/` und verteilt per
-`mod_proxy_balancer` auf alle vier Knoten, damit der Neustart eines Knotens
-das Portal nicht mitnimmt.
+Das Secret `sftp-portal-tls` enthaelt das Wildcard-Zertifikat, das der Pi
+per DNS-01 bei Let's Encrypt holt. Der Pi ist damit **Zertifikatsquelle,
+nicht Proxy im Datenpfad** — der HTTP-Verkehr laeuft nie ueber ihn.
 
-Zwei Passwortschichten mit demselben Benutzer: Apache prueft gegen
-`/etc/apache2/sftp-portal.htpasswd`, dufs gegen `DUFS_AUTH`. Der Browser
-fragt dadurch nur einmal, weil der `Authorization`-Header durchgereicht
-wird — und der NodePort ist auch ohne Apache nicht offen.
+Nach jeder Erneuerung (certbot auf dem Pi, ca. alle 90 Tage) muss das Secret
+nachgezogen werden:
+
+```bash
+sh private/sftp-portal-tls.sh
+```
+
+Das Skript holt `fullchain.pem` und `privkey.pem` vom Pi, aktualisiert das
+Secret und startet das Deployment neu. Ohne diesen Schritt laeuft das Portal
+nach Ablauf des Zertifikats in eine Browser-Warnung.
 
 ## DNS
 
-`sftp-backup.hase10.de  A  192.168.179.5` — die WLAN-Adresse des Pi, wie bei
-`cam_videos.hase10.de`. Im Heimnetz aufloesbar; von aussen zeigt der Name
-auf eine private Adresse und ist nicht erreichbar.
+`sftp-backup.hase10.de  A  192.168.179.90` — ein k3s-Knoten. Weil
+ServiceLB auf **allen** vier Knoten (`.90`–`.93`) Port 443 bindet, kann der
+Record jederzeit auf einen anderen Knoten zeigen.
+
+Im Heimnetz aufloesbar; von aussen zeigt der Name auf eine private Adresse
+und ist nicht erreichbar.
 
 ## Betrieb
 
@@ -142,9 +163,9 @@ auf eine private Adresse und ist nicht erreichbar.
 |---|---|
 | Sync-Takt | `schedule` im CronJob `sftp-sync` |
 | Ausschluesse | `args` des CronJob |
-| Speicher | PVC `sftp-portal-data`, 3Gi, Default-StorageClass (local-path) |
-| Sync-Log | `kubectl -n sftp-portal logs job/<jobname>` |
-| Portal-Log | `kubectl -n sftp-portal logs deploy/sftp-portal` |
+| Speicher | PVC `sftp-data`, 3Gi, Default-StorageClass (local-path) |
+| Sync-Log | `kubectl -n sftp logs job/<jobname>` |
+| Portal-Log | `kubectl -n sftp logs deploy/sftp-portal` |
 
 ## Grenzen
 
@@ -157,3 +178,7 @@ auf eine private Adresse und ist nicht erreichbar.
   keine Daten, nur den Spiegel im Cluster.
 - **Der Sync laeuft alle 5 Minuten**, ein gerade hochgeladenes Archiv ist
   also bis zu 5 Minuten unsichtbar.
+- **Nur Heimnetz.** Fuer Zugriff aus dem Gastnetz (192.168.181.0/24) muesste
+  eine Route oder ein zweiter Weg dazukommen — bewusst noch nicht gebaut.
+- **Kein HTTP auf Port 80.** Die URL muss mit `https://` aufgerufen werden;
+  ein Redirect-Container waere moeglich, ist aber nicht eingebaut.
