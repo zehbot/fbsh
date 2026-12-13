@@ -48,6 +48,17 @@ Inhalt per `rclone` in ein PersistentVolume, `dufs` liest von dort.
 Ausgeschlossen werden `/.ssh/**` (nie oeffentlich), `/.ash_history` und
 `/lost+found/**`.
 
+### Hostschluessel: gepinnt, nicht TOFU
+
+`rclone` 1.76 prueft eine Datei aus `--sftp-known-hosts-file` nicht
+zuverlaessig — mit gueltigem Inhalt meldet es `knownhosts: key mismatch`,
+ohne die Option prueft es still gar nicht. Beides ist unbrauchbar.
+
+Stattdessen wird der Schluessel **gepinnt**: `SFTP_HOST_KEY` enthaelt
+`ssh-ed25519 <base64>`, rclone bekommt ihn als `host_keys`. Bei Abweichung
+bricht die Verbindung mit einer klaren Meldung ab. Ein `known_hosts`-File
+wird nicht mehr gebraucht.
+
 ### Warum dufs und nicht filebrowser
 
 filebrowser war die naheliegende Wahl, ist aber seit 2026-09-01
@@ -75,15 +86,13 @@ Manifest, sondern werden einmalig angelegt. Der Namespace `sftp` existiert
 bereits — dort laeuft der SFTP-Server — und wird nicht mit angelegt.
 
 ```bash
-ssh-keyscan -t ed25519,rsa <sftp-host> > /tmp/known_hosts
-
-kubectl -n sftp create configmap sftp-portal-known-hosts \\
-  --from-file=known_hosts=/tmp/known_hosts \\
-  --dry-run=client -o yaml | kubectl apply -f -
+ssh-keyscan -t ed25519 <sftp-host> > /tmp/known_hosts
+HOST_KEY=$(awk 'NR==1{print $2" "$3}' /tmp/known_hosts)
 
 kubectl -n sftp create configmap sftp-portal-settings \\
   --from-literal=SFTP_HOST=<sftp-host> \\
   --from-literal=SFTP_USER=<sftp-user> \\
+  --from-literal=SFTP_HOST_KEY="$HOST_KEY" \\
   --dry-run=client -o yaml | kubectl apply -f -
 
 kubectl -n sftp create secret generic sftp-portal-key \\

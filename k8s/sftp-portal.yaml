@@ -9,8 +9,7 @@
 # Keine echten Werte in dieser Datei (Projektregel). Was fehlt, wird
 # einmalig von Hand angelegt - siehe private/sftp-portal-setup.sh:
 #
-#   configmap/sftp-portal-settings   SFTP_HOST, SFTP_USER
-#   configmap/sftp-portal-known-hosts
+#   configmap/sftp-portal-settings   SFTP_HOST, SFTP_USER, SFTP_HOST_KEY
 #   secret/sftp-portal-key           id_rsa
 #   secret/sftp-portal-auth          DUFS_AUTH=user:passwort@/
 #   secret/sftp-portal-tls           tls.crt, tls.key (Wildcard *.hase10.de)
@@ -90,8 +89,15 @@ spec:
                       key: SFTP_USER
                 - name: RCLONE_CONFIG_SFTP_KEY_FILE
                   value: /key/id_rsa
-                - name: RCLONE_CONFIG_SFTP_KNOWN_HOSTS_FILE
-                  value: /key/known_hosts
+                # Hostschluessel gepinnt statt known_hosts-Datei: rclone
+                # 1.76 prueft die Datei aus --sftp-known-hosts-file nicht
+                # zuverlaessig, und stilles Abschalten der Pruefung ist
+                # keine Option. host_keys bricht bei Abweichung hart ab.
+                - name: RCLONE_CONFIG_SFTP_HOST_KEYS
+                  valueFrom:
+                    configMapKeyRef:
+                      name: sftp-portal-settings
+                      key: SFTP_HOST_KEY
               volumeMounts:
                 - name: data
                   mountPath: /data
@@ -109,19 +115,12 @@ spec:
               persistentVolumeClaim:
                 claimName: sftp-data
             - name: key
-              projected:
+              secret:
+                secretName: sftp-portal-key
                 defaultMode: 0400
-                sources:
-                  - secret:
-                      name: sftp-portal-key
-                      items:
-                        - key: id_rsa
-                          path: id_rsa
-                  - configMap:
-                      name: sftp-portal-known-hosts
-                      items:
-                        - key: known_hosts
-                          path: known_hosts
+                items:
+                  - key: id_rsa
+                    path: id_rsa
 ---
 apiVersion: apps/v1
 kind: Deployment
