@@ -50,8 +50,8 @@ Ausgeschlossen werden `/.ssh/**` (nie oeffentlich), `/.ash_history` und
 
 ### Hostschluessel: gepinnt, nicht TOFU
 
-`rclone` 1.76 prueft eine Datei aus `--sftp-known-hosts-file` nicht
-zuverlaessig — mit gueltigem Inhalt meldet es `knownhosts: key mismatch`,
+`rclone` prueft eine Datei aus `--sftp-known-hosts-file` nicht zuverlaessig
+(belegt mit 1.76.1 und 1.62.2) — mit gueltigem Inhalt meldet es `knownhosts: key mismatch`,
 ohne die Option prueft es still gar nicht. Beides ist unbrauchbar.
 
 Stattdessen wird der Schluessel **gepinnt**: `SFTP_HOST_KEY` enthaelt
