@@ -1,0 +1,151 @@
+# /home/cbot/fbsh/k8s/strombote.yaml
+#
+# Etiketten-Import (stuendlich) und der Verbrauchswaechter als k3s-Workloads.
+# Doku und Cutover: howto_strombote-frostwache.md
+#
+# Keine echten Werte hier (Projektregel). Angelegt wird von Hand:
+#   secret/strombote-env     Datei env      (Schwellen, MAIL_TO, INFLUX_URL,
+#                                            INFLUX_TOKEN)
+#   secret/strombote-smtp    Datei smtp.env (SMTP_HOST/PORT/USER/PASSWORD/FROM)
+#   secret/strombote-labels  Datei labels.env (IMAP-Zugang)
+#
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: strombote-state
+  namespace: fbsh
+spec:
+  # ReadWriteMany, weil Deployment und CronJob gleichzeitig darauf zugreifen.
+  # Mit RWO haengt Longhorn das Volume an einen Knoten; landet der zweite Pod
+  # woanders, scheitert der Attach mit "Multi-Attach error".
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: strombote
+  namespace: fbsh
+  labels:
+    app: strombote
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: strombote
+  template:
+    metadata:
+      labels:
+        app: strombote
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: strombote
+          image: inkassodeppen/watcher:0.1.0
+          args:
+            - /app/strombote.py
+            - --config
+            - /etc/strombote/env
+            - --smtp-env
+            - /etc/strombote/smtp.env
+            - --state
+            - /var/lib/strombote/state.json
+          env:
+            - name: TZ
+              value: Europe/Berlin
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/strombote
+            - name: env
+              mountPath: /etc/strombote/env
+              subPath: env
+              readOnly: true
+            - name: smtp
+              mountPath: /etc/strombote/smtp.env
+              subPath: smtp.env
+              readOnly: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              memory: 192Mi
+      volumes:
+        - name: state
+          persistentVolumeClaim:
+            claimName: strombote-state
+        - name: env
+          secret:
+            secretName: strombote-env
+            defaultMode: 0400
+        - name: smtp
+          secret:
+            secretName: strombote-smtp
+            defaultMode: 0400
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: strombote-labels
+  namespace: fbsh
+spec:
+  schedule: "17 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 600
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+          containers:
+            - name: labels
+              image: inkassodeppen/watcher:0.1.0
+              args:
+                - /app/labelctl.py
+                - --labels
+                - /var/lib/strombote/labels.csv
+                - imap
+                - --imap-env
+                - /etc/strombote/labels.env
+              env:
+                - name: TZ
+                  value: Europe/Berlin
+              volumeMounts:
+                - name: state
+                  mountPath: /var/lib/strombote
+                - name: labels
+                  mountPath: /etc/strombote/labels.env
+                  subPath: labels.env
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 5m
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+          volumes:
+            - name: state
+              persistentVolumeClaim:
+                claimName: strombote-state
+            - name: labels
+              secret:
+                secretName: strombote-labels
+                defaultMode: 0400

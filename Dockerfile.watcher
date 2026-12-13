@@ -1,0 +1,23 @@
+# syntax=docker/dockerfile:1
+# Strombote + Frostwache + Etiketten-Import in einem Image.
+#
+# Frostwache importiert strombote.py, und labelctl.py braucht labels.py,
+# evaluate.py und strombote.py. Drei Images waeren dreimal derselbe Code -
+# deshalb ein Image mit drei Aufrufen:
+#
+#   python /app/strombote.py  --config ... --state ...
+#   python /app/frostwache.py --config ... --state ...
+#   python /app/labelctl.py   --labels ... imap ...
+#
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    TZ=Europe/Berlin
+
+WORKDIR /app
+COPY watcher/ /app/
+
+USER 10001
+ENTRYPOINT ["python"]
+CMD ["/app/strombote.py", "--help"]

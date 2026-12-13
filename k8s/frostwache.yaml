@@ -1,0 +1,90 @@
+# /home/cbot/fbsh/k8s/frostwache.yaml
+#
+# Stillstandswache fuer Kuehl- und Gefriergeraet im k3s.
+# Doku und Cutover: howto_strombote-frostwache.md
+#
+# Keine echten Werte hier (Projektregel). Angelegt wird von Hand:
+#   secret/frostwache-env    Datei env      (Schwellen, MAIL_TO, INFLUX_URL,
+#                                           INFLUX_TOKEN, HEARTBEAT_*)
+#   secret/frostwache-smtp   Datei smtp.env (SMTP-Zugang)
+#
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: frostwache-state
+  namespace: fbsh
+spec:
+  # ReadWriteOnce genuegt: nur ein Pod schreibt in state.json.
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frostwache
+  namespace: fbsh
+  labels:
+    app: frostwache
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: frostwache
+  template:
+    metadata:
+      labels:
+        app: frostwache
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: frostwache
+          image: inkassodeppen/watcher:0.1.0
+          args:
+            - /app/frostwache.py
+            - --config
+            - /etc/frostwache/env
+            - --smtp
+            - /etc/frostwache/smtp.env
+            - --state
+            - /var/lib/frostwache/state.json
+          env:
+            - name: TZ
+              value: Europe/Berlin
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/frostwache
+            - name: env
+              mountPath: /etc/frostwache/env
+              subPath: env
+              readOnly: true
+            - name: smtp
+              mountPath: /etc/frostwache/smtp.env
+              subPath: smtp.env
+              readOnly: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              memory: 192Mi
+      volumes:
+        - name: state
+          persistentVolumeClaim:
+            claimName: frostwache-state
+        - name: env
+          secret:
+            secretName: frostwache-env
+            defaultMode: 0400
+        - name: smtp
+          secret:
+            secretName: frostwache-smtp
+            defaultMode: 0400
