@@ -24,7 +24,7 @@ deckt den Namen ab.
 Browser
   |  HTTPS, Basic Auth
   v
-192.168.179.9x:443                 ServiceLB bindet 443 auf jedem Knoten
+192.168.179.68:443                 MetalLB-Adresse des Service
   |
   v
 Service sftp-portal (LoadBalancer)  ->  Pod sftp-portal / Namespace sftp
@@ -70,10 +70,12 @@ Binary, kann Suche (`--allow-search`), Basic Auth (`DUFS_AUTH`), TLS
 ### Warum LoadBalancer und nicht NodePort
 
 Ein NodePort liegt im Bereich 30000–32767, die URL haette also immer einen
-Port. `type: LoadBalancer` gibt dem Service eine feste Adresse aus dem
-MetalLB-Pool; der Port **443** ist damit von jedem Knoten aus erreichbar — damit geht
-`https://sftp-backup.hase10.de` ohne Portangabe, und ein Knotenausfall ist
-kein Ausfall des Portals.
+Port. `type: LoadBalancer` gibt dem Service eine eigene Adresse aus dem
+MetalLB-Pool — damit geht `https://sftp-backup.hase10.de` ohne Portangabe.
+
+Der Cluster vergibt die Adressen per MetalLB, nicht per ServiceLB: auf den
+Knoten selbst lauscht nichts auf 443. Die Adresse gehoert dem Service und
+wandert bei einem Knotenausfall mit.
 
 Das offizielle `rclone/rclone`-Image ist scratch-basiert — es gibt **kein
 `/bin/sh`** darin. Deshalb kein Shell-Loop im Container, sondern ein
@@ -122,7 +124,8 @@ kubectl -n sftp logs -f job/sftp-sync-initial
 kubectl -n sftp get pods,svc,cronjob,pvc
 kubectl -n sftp logs job/sftp-sync-initial --tail=20
 kubectl -n sftp exec deploy/sftp-portal -- ls /data | head
-kubectl -n kube-system get pods | grep svclb     # ServiceLB muss laufen
+kubectl -n sftp get svc sftp-portal               # EXTERNAL-IP merken
+kubectl -n kube-system get pods | grep -i metallb # MetalLB muss laufen
 ```
 
 Erwartet: PVC `Bound`, Pod `Running`, Service `TYPE LoadBalancer`, im Log
@@ -138,7 +141,7 @@ curl -u <user>:<passwort> -o /dev/null -w "%{http_code}\\n" https://sftp-backup.
 |---|---|
 | `200` | Kette steht |
 | `401` | Passwort falsch (dufs) |
-| `000` / Timeout | Port 443 nicht gebunden — ServiceLB pruefen |
+| `000` / Timeout | MetalLB hat keine Adresse vergeben — `kubectl -n sftp get svc sftp-portal` pruefen |
 
 ## Zertifikat
 
@@ -165,13 +168,21 @@ privaten Schluessel und liegt darum unter `private/`.
 
 ## DNS
 
-`sftp-backup.hase10.de  A  192.168.179.91` — der Knoten `rabbit91`. Der Cluster
-hat genau drei Server (`rabbit91`/`92`/`93`, alle control-plane). Weil
-ServiceLB auf **allen** Knoten Port 443 bindet, kann der Record jederzeit auf
-`.92` oder `.93` zeigen.
+`sftp-backup.hase10.de  A  192.168.179.68` — die Adresse, die MetalLB dem
+Service zugewiesen hat (Spalte `EXTERNAL-IP`).
 
-**Nicht** `.90` verwenden: dort antwortet nur Port 6443, das ist eine API-VIP
-und kein Knoten — ServiceLB bindet dort nichts.
+**Nicht** die Knoten-Adressen verwenden. Der Cluster laeuft auf
+`rabbit91`/`92`/`93` (`.91`–`.93`); auf deren Port 443 lauscht nichts, weil
+serviceseitig MetalLB und nicht ServiceLB die Adressen vergibt. Auch `.90` ist
+kein Knoten, sondern eine API-VIP (dort antwortet nur 6443).
+
+Die Adresse bleibt stabil, solange der Service nicht geloescht wird. Bei einem
+`delete svc` kann MetalLB eine andere aus dem Pool ziehen — dann muss der
+A-Record mit. Nachsehen mit:
+
+```bash
+kubectl -n sftp get svc sftp-portal -o jsonpath='{.status.loadBalancer.ingress[0].ip}{"\n"}'
+```
 
 Im Heimnetz aufloesbar; von aussen zeigt der Name auf eine private Adresse
 und ist nicht erreichbar.
@@ -185,6 +196,45 @@ und ist nicht erreichbar.
 | Speicher | PVC `sftp-data`, 5Gi, StorageClass `longhorn`, **ReadWriteMany** |
 | Sync-Log | `kubectl -n sftp logs job/<jobname>` |
 | Portal-Log | `kubectl -n sftp logs deploy/sftp-portal` |
+
+## Nach einer Aenderung am Manifest
+
+`kubectl apply` meldet `unchanged`, auch wenn das Objekt im Cluster noch alt
+ist. Genau das hat hier einen Sync-Job stundenlang an einem geloeschten
+ConfigMap haengen lassen (`MountVolume.SetUp failed`).
+
+Deshalb nach dem Anwenden immer das **Live-Objekt** pruefen und Jobs neu
+erzeugen — Jobs behalten ihr Template:
+
+```bash
+kubectl apply -f k8s/sftp-portal.yaml
+kubectl -n sftp get cronjob sftp-sync -o yaml | grep -c sftp-portal-known-hosts   # muss 0 sein
+kubectl -n sftp delete job --all
+```
+
+Der laufende CronJob erzeugt die naechste Ausfuehrung von selbst; fuer einen
+sofortigen Lauf zusaetzlich:
+
+```bash
+kubectl -n sftp create job --from=cronjob/sftp-sync sftp-sync-initial
+```
+
+## Funktionstest
+
+Nicht nur den Pod ansehen, sondern diese drei Proben:
+
+```bash
+# 1. TLS und Auth (200 = Kette steht, 401 = Passwort falsch)
+curl -u <user>:<passwort> -o /dev/null -w "%{http_code}\n" https://sftp-backup.hase10.de/
+
+# 2. Inhalt zaehlen: 41 Archive + 41 Pruefsummen = 82
+curl -s -u <user>:<passwort> "https://sftp-backup.hase10.de/?json" | grep -c influxdb
+
+# 3. Ein Archiv wirklich laden
+curl -s -u <user>:<passwort> -O https://sftp-backup.hase10.de/influxdb-20261212T020011Z.tar.gz
+```
+
+Erwartet fuer (3): 20.778.627 Bytes, passend zur Groesse auf dem Server.
 
 ## Grenzen
 
