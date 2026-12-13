@@ -3,6 +3,9 @@
 # Web-Portal fuer den SFTP-Backup-Server: browsen, suchen, herunterladen.
 # Laeuft komplett im Cluster, ohne Proxy davor. Doku: howto_sftp-portal.md
 #
+# Namespace "sftp" existiert bereits (dort laeuft der SFTP-Server) und wird
+# hier bewusst nicht mit angelegt.
+#
 # Keine echten Werte in dieser Datei (Projektregel). Was fehlt, wird
 # einmalig von Hand angelegt - siehe private/sftp-portal-setup.sh:
 #
@@ -12,11 +15,6 @@
 #   secret/sftp-portal-auth          DUFS_AUTH=user:passwort@/
 #   secret/sftp-portal-tls           tls.crt, tls.key (Wildcard *.hase10.de)
 #
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: sftp
----
 # Spiegel des SFTP-Servers. local-path reicht: die Daten sind ersetzbar,
 # ein Node-Ausfall kostet nur einen erneuten Sync.
 apiVersion: v1

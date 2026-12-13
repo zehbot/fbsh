@@ -69,12 +69,11 @@ CronJob, der `rclone sync` direkt aufruft.
 
 ## Installation
 
-Alles in `k8s/sftp-portal.yaml`, Namespace `sftp`. Die echten Werte stehen
-bewusst nicht im Manifest, sondern werden einmalig angelegt:
+Alles in `k8s/sftp-portal.yaml`. Die echten Werte stehen bewusst nicht im
+Manifest, sondern werden einmalig angelegt. Der Namespace `sftp` existiert
+bereits — dort laeuft der SFTP-Server — und wird nicht mit angelegt.
 
 ```bash
-kubectl create namespace sftp --dry-run=client -o yaml | kubectl apply -f -
-
 ssh-keyscan -t ed25519,rsa <sftp-host> > /tmp/known_hosts
 
 kubectl -n sftp create configmap sftp-portal-known-hosts \\
