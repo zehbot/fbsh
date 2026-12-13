@@ -15,10 +15,15 @@
 #   secret/sftp-portal-auth          DUFS_AUTH=user:passwort@/
 #   secret/sftp-portal-tls           tls.crt, tls.key (Wildcard *.hase10.de)
 #
-# Spiegel des SFTP-Servers. Bewusst getrennt vom Original-Volume
-# (sftp-keybased-data-pvc, ReadWriteOnce): eine Kopie kostet Platz, aber
-# kein Kopplungsrisiko. 5Gi reichen fuer 90 Tage Archive mit Reserve.
+# Spiegel des SFTP-Servers, getrennt vom Original-Volume
+# (sftp-keybased-data-pvc). 5Gi reichen fuer 90 Tage Archive mit Reserve.
 # Die Daten sind ersetzbar - ein Node-Ausfall kostet nur einen neuen Sync.
+#
+# ReadWriteMany ist Absicht: das Volume wird von zwei Pods gleichzeitig
+# genutzt (CronJob schreibt, Portal liest). Mit ReadWriteOnce haengt
+# Longhorn es an genau einen Knoten; landet der zweite Pod woanders,
+# scheitert der Attach mit "Multi-Attach error" und es wird nichts kopiert.
+# Longhorn bedient RWX ueber seinen share-manager (NFS).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -26,7 +31,7 @@ metadata:
   namespace: sftp
 spec:
   accessModes:
-    - ReadWriteOnce
+    - ReadWriteMany
   resources:
     requests:
       storage: 5Gi

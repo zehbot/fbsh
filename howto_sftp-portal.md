@@ -59,8 +59,8 @@ Binary, kann Suche (`--allow-search`), Basic Auth (`DUFS_AUTH`), TLS
 ### Warum LoadBalancer und nicht NodePort
 
 Ein NodePort liegt im Bereich 30000–32767, die URL haette also immer einen
-Port. `type: LoadBalancer` laesst ServiceLB (klipper) den Port **443** per
-hostPort auf jedem der drei Knoten binden — damit geht
+Port. `type: LoadBalancer` gibt dem Service eine feste Adresse aus dem
+MetalLB-Pool; der Port **443** ist damit von jedem Knoten aus erreichbar — damit geht
 `https://sftp-backup.hase10.de` ohne Portangabe, und ein Knotenausfall ist
 kein Ausfall des Portals.
 
@@ -173,7 +173,7 @@ und ist nicht erreichbar.
 |---|---|
 | Sync-Takt | `schedule` im CronJob `sftp-sync` |
 | Ausschluesse | `args` des CronJob |
-| Speicher | PVC `sftp-data`, 5Gi, Default-StorageClass |
+| Speicher | PVC `sftp-data`, 5Gi, StorageClass `longhorn`, **ReadWriteMany** |
 | Sync-Log | `kubectl -n sftp logs job/<jobname>` |
 | Portal-Log | `kubectl -n sftp logs deploy/sftp-portal` |
 
@@ -188,6 +188,13 @@ und ist nicht erreichbar.
   keine Daten, nur den Spiegel im Cluster.
 - **Der Sync laeuft alle 5 Minuten**, ein gerade hochgeladenes Archiv ist
   also bis zu 5 Minuten unsichtbar.
+- **Das PVC braucht ReadWriteMany.** Zwei Pods nutzen es gleichzeitig
+  (CronJob schreibt, Portal liest). Mit `ReadWriteOnce` haengt Longhorn das
+  Volume an genau einen Knoten; landet der Sync-Job auf einem anderen,
+  scheitert der Attach mit `Multi-Attach error` und es wird nie etwas
+  kopiert. Longhorn bedient RWX ueber seinen share-manager (NFS).
+  `accessModes` sind unveraenderlich — ein vorhandenes RWO-PVC muss geloescht
+  und neu angelegt werden (das Volume ist nur der Spiegel).
 - **Das Original-Volume wird nicht mitbenutzt.** `sftp-keybased-data-pvc`
   (128Gi, Longhorn) ist `ReadWriteOnce`, also nur von Pods auf **einem**
   Knoten nutzbar. Ein gemeinsames Mounten wuerde das Portal an den Knoten des
