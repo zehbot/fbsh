@@ -1,0 +1,200 @@
+# /home/cbot/fbsh/k8s/sftp-portal.yaml
+#
+# Web-Portal fuer den SFTP-Backup-Server: browsen, suchen, herunterladen.
+# Doku: howto_sftp-portal.md
+#
+# Keine echten Werte in dieser Datei (Projektregel). Was fehlt, wird
+# einmalig von Hand angelegt:
+#
+#   kubectl -n sftp-portal create configmap sftp-portal-settings \
+#     --from-literal=SFTP_HOST=sftp.example.org --from-literal=SFTP_USER=example_user
+#   kubectl -n sftp-portal create configmap sftp-portal-known-hosts \
+#     --from-file=known_hosts=./known_hosts
+#   kubectl -n sftp-portal create secret generic sftp-portal-key \
+#     --from-file=id_rsa=./id_rsa
+#   kubectl -n sftp-portal create secret generic sftp-portal-auth \
+#     --from-literal=DUFS_AUTH='user:passwort@/'
+#
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sftp-portal
+---
+# Spiegel des SFTP-Servers. local-path reicht: die Daten sind ersetzbar,
+# ein Node-Ausfall kostet nur einen erneuten Sync.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sftp-portal-data
+  namespace: sftp-portal
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 3Gi
+---
+# Holt alle 5 Minuten den Stand des Servers in das Volume.
+# Das rclone-Image ist scratch-basiert: keine Shell, nur rclone.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: sftp-sync
+  namespace: sftp-portal
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+          containers:
+            - name: sync
+              image: rclone/rclone:1.76.1
+              args:
+                - sync
+                - sftp:/home/sftp
+                - /data
+                - --exclude=/.ash_history
+                - --exclude=/.ssh/**
+                - --exclude=/lost+found/**
+                - --transfers=4
+                - --checkers=8
+                - --stats=30
+                - --log-level=INFO
+              env:
+                - name: RCLONE_CONFIG_SFTP_TYPE
+                  value: sftp
+                - name: RCLONE_CONFIG_SFTP_HOST
+                  valueFrom:
+                    configMapKeyRef:
+                      name: sftp-portal-settings
+                      key: SFTP_HOST
+                - name: RCLONE_CONFIG_SFTP_USER
+                  valueFrom:
+                    configMapKeyRef:
+                      name: sftp-portal-settings
+                      key: SFTP_USER
+                - name: RCLONE_CONFIG_SFTP_KEY_FILE
+                  value: /key/id_rsa
+                - name: RCLONE_CONFIG_SFTP_KNOWN_HOSTS_FILE
+                  value: /key/known_hosts
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+                - name: key
+                  mountPath: /key
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: sftp-portal-data
+            - name: key
+              projected:
+                defaultMode: 0400
+                sources:
+                  - secret:
+                      name: sftp-portal-key
+                      items:
+                        - key: id_rsa
+                          path: id_rsa
+                  - configMap:
+                      name: sftp-portal-known-hosts
+                      items:
+                        - key: known_hosts
+                          path: known_hosts
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sftp-portal
+  namespace: sftp-portal
+  labels:
+    app: sftp-portal
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: sftp-portal
+  template:
+    metadata:
+      labels:
+        app: sftp-portal
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: portal
+          image: sigoden/dufs:0.47.0
+          args:
+            - /data
+            - -b
+            - 0.0.0.0
+            - -p
+            - "8080"
+            - --allow-search
+          env:
+            - name: DUFS_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: sftp-portal-auth
+                  key: DUFS_AUTH
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 15
+          volumeMounts:
+            - name: data
+              mountPath: /data
+              readOnly: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: sftp-portal-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sftp-portal
+  namespace: sftp-portal
+spec:
+  type: NodePort
+  selector:
+    app: sftp-portal
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30080
