@@ -68,7 +68,17 @@ influx auth create --org <orgID> --read-bucket <bucket-id> \
   --description "strombote/frostwache read"
 ```
 
-Die Dateien liegen auf cbot15 unter `/etc/strombote/` und `/etc/frostwache/`.
+Die Dateien liegen auf dem Pi unter `/root/migration/` (600, root) — nicht
+auf cbot15, denn cbot15 ist aus dem Heimnetz nicht erreichbar:
+
+```
+/root/migration/strombote-env          vorher /etc/strombote/env
+/root/migration/strombote-smtp.env     vorher /etc/strombote/smtp.env
+/root/migration/strombote-labels.env   vorher /etc/strombote/labels.env
+/root/migration/frostwache-env         vorher /etc/frostwache/env
+/root/migration/frostwache-smtp.env    vorher /etc/frostwache/smtp.env
+```
+
 Sie werden unveraendert uebernommen, ergaenzt um zwei Zeilen:
 
 ```
