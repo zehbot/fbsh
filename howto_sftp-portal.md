@@ -148,6 +148,12 @@ Das Skript holt `fullchain.pem` und `privkey.pem` vom Pi, aktualisiert das
 Secret und startet das Deployment neu. Ohne diesen Schritt laeuft das Portal
 nach Ablauf des Zertifikats in eine Browser-Warnung.
 
+Der Pi ist nicht immer ueber beide Adressen erreichbar (eth0
+`192.168.181.13` faellt gelegentlich aus, wlan0 `192.168.179.5` lief weiter),
+deshalb probiert das Skript beide. Ist keine erreichbar, wendet es die
+vorbereitete Datei `private/sftp-portal-tls.yaml` an — die enthaelt den
+privaten Schluessel und liegt darum unter `private/`.
+
 ## DNS
 
 `sftp-backup.hase10.de  A  192.168.179.91` — der Knoten `rabbit91`. Der Cluster
