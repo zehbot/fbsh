@@ -32,7 +32,9 @@ metadata:
   labels:
     app: strombote
 spec:
-  replicas: 1
+  # Startet nicht von selbst: der Cutover skaliert hoch. Sonst laufen die
+  # Dienste parallel zu cbot15 und jede Meldung kommt doppelt.
+  replicas: 0
   strategy:
     type: Recreate
   selector:
