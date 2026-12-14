@@ -79,9 +79,9 @@ kubectl apply -f k8s/strombote.yaml -f k8s/frostwache.yaml
 kubectl -n fbsh get pvc,pods
 ```
 
-Die Deployments stehen auf **1 Replica** und starten sofort — \u00fcberfluessig
-geworden ist der Schutz nicht: cbot15 ist seit dem Cutover gestoppt, es kann
-also nichts doppelt senden.
+Die Deployments stehen auf **1 Replica** und starten sofort. Der Schutz vor
+doppelten Meldungen ist nicht mehr noetig: cbot15 ist seit dem Cutover
+gestoppt.
 
 **Erwartet:** PVCs `Bound`, beide Pods `Running`.
 
