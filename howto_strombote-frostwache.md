@@ -163,6 +163,19 @@ WAF-Weg blieb absichtlich im Code. Die Zustandsdateien liegen gesichert unter
 
 ---
 
+## Diagnose
+
+Wenn etwas nicht stimmt (keine Mail, Pod unruhig, CronJob still):
+
+```bash
+sh watcher-diag.sh
+```
+
+Sammelt Pod-, Deployment- und Job-Status, Logs beider Dienste, den Zustand im
+PVC, die env-Schluessel (ohne Werte) und testet die Wege zu SMTP und InfluxDB.
+Schreibt alles nach `/root/diag/latest.txt` auf dem Pi, von wo es abgeholt
+werden kann. Nur lesende Befehle; `--local` laesst die Ablage weg.
+
 ## Was in welcher Reihenfolge gelten muss
 
 | Regel | Warum |
