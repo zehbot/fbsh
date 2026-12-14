@@ -172,7 +172,7 @@ class Attribution:
         return ok
 
     def _stamp(self, ts):
-        return ts.astimezone(self.cfg.tz).strftime("%Y%m%d:%H%M%S")
+        return ts.astimezone(self.cfg.tz).strftime("%d.%m.%Y %H:%M")
 
     # ------------------------------------------------------------ Beobachtung
     def observe(self, ts, value):

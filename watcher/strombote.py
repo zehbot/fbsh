@@ -60,6 +60,10 @@ class Config:
         self.quiet = at.timedelta(minutes=int(values.get("STOP_QUIET_MIN", "20")))
         self.stale = at.timedelta(minutes=int(values.get("STALE_AFTER_MIN", "15")))
         self.poll = int(values.get("POLL_SECONDS", "60"))
+        # Ab welcher Pause zwischen zwei Messpunkten ein hoher Wert als neuer
+        # Lauf gilt. Muss groesser sein als der Takt des Collectors (10 min) -
+        # mit 8 war jeder Messpunkt ein neuer Lauf, der Stoss wurde nie fertig.
+        self.run_gap = at.timedelta(minutes=int(values.get("RUN_GAP_MIN", "20")))
         self.waf_host = values.get("WAF_HOST", "127.0.0.1")
         self.waf_port = int(values.get("WAF_PORT", "443"))
         self.ca = values.get("WAF_CA", "/etc/strombote/certs/ca.crt")
