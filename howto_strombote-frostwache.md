@@ -79,13 +79,15 @@ kubectl apply -f k8s/strombote.yaml -f k8s/frostwache.yaml
 kubectl -n fbsh get pvc,pods
 ```
 
-Die Deployments stehen auf **0 Replicas** — sie werden angelegt, starten aber
-nicht. Das ist Absicht: solange cbot15 laeuft, wuerde jede Meldung doppelt
-kommen.
+Die Deployments stehen auf **1 Replica** und starten sofort — \u00fcberfluessig
+geworden ist der Schutz nicht: cbot15 ist seit dem Cutover gestoppt, es kann
+also nichts doppelt senden.
 
-**Erwartet:** PVCs `Bound`, keine Pods.
+**Erwartet:** PVCs `Bound`, beide Pods `Running`.
 
-Gestartet wird erst in Schritt 5.
+> Beim Cutover selbst stand hier 0: solange cbot15 noch lief, hätte ein
+> Start doppelte Meldungen erzeugt. Wer die Dienste spaeter bewusst stilllegen
+> will, setzt `--replicas=0`, nicht das Manifest.
 
 ## Schritt 5 — Cutover
 
