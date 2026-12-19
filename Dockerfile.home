@@ -1,0 +1,15 @@
+# syntax=docker/dockerfile:1
+# Kleine "Startseite": listet HTTP(S)-Dienste in 192.168.181.0/24.
+# Siehe k8s/home.yaml und howto_home.md.
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    TZ=Europe/Berlin
+
+WORKDIR /app
+COPY home/app.py /app/app.py
+
+USER 10001
+EXPOSE 8080
+ENTRYPOINT ["python", "/app/app.py"]

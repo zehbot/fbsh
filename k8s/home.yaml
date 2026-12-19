@@ -1,0 +1,97 @@
+# /home/cbot/fbsh/k8s/home.yaml
+#
+# Startseite home.hase10.de: listet die HTTP(S)-Dienste im Netz
+# 192.168.181.0/24 (ohne Anmeldung).
+#
+# Der k3s-Cluster steht im Heimnetz und kommt selbst nicht nach
+# 192.168.181.0/24. Gescannt wird deshalb ueber den Forward-Proxy auf dem
+# Pi (Apache, 192.168.179.5:3128; siehe howto_home.md, Abschnitt Pi).
+# Vorne dran steht der Apache-vhost home.hase10.de auf dem Pi (030-home).
+#
+# Keine Secrets, keine Persistenz: der Scan liegt nur im Speicher.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: home
+  namespace: fbsh
+  labels:
+    app: home
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: home
+  template:
+    metadata:
+      labels:
+        app: home
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: home
+          image: inkassodeppen/home:0.1.0
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: TZ
+              value: Europe/Berlin
+            - name: PROXY
+              value: "192.168.179.5:3128"
+            - name: SCAN_NET
+              value: "192.168.181.0/24"
+            - name: SCAN_PORTS
+              value: "80,443,3000,5000,8000,8080,8081,8082,8083,8088,8443,9000"
+            - name: SCAN_INTERVAL
+              value: "600"
+            - name: SCAN_WORKERS
+              value: "12"
+            - name: PROXY_TIMEOUT
+              value: "5"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 60
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: home
+  namespace: fbsh
+  labels:
+    app: home
+spec:
+  # NodePort 30081: der Apache auf dem Pi (030-home.conf) proxyt
+  # home.hase10.de auf die drei Nodes :30081 (Balancer). Kein MetalLB,
+  # damit die Adresse im Manifest steht und nicht erst nach dem Anlegen
+  # bekannt ist.
+  type: NodePort
+  selector:
+    app: home
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30081

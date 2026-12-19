@@ -1,0 +1,201 @@
+# Startseite home.hase10.de
+
+Eine Seite ohne Anmeldung, die alle erreichbaren HTTP(S)-Dienste im Netz
+`192.168.181.0/24` auflistet. Sie laeuft als Pod im k3s (Namespace `fbsh`);
+davor steht der Apache auf dem Pi.
+
+Stand: 19.12.2026 — Image `inkassodeppen/home:0.1.0`.
+
+## Warum der Umweg ueber den Pi
+
+Der Cluster steht im Heimnetz `192.168.179.0/24` (Nodes 192.168.179.91-93).
+Das Zielnetz `192.168.181.0/24` ist vom Heimnetz aus dicht: der Router
+laesst nur seine eigene Adresse `192.168.181.1` durch, die Endgeraete
+dahinter antworten nicht. Der Pi haengt in beiden Netzen (eth0
+192.168.181.13, wlan0 192.168.179.5); `ip_forward` bleibt dort bewusst 0
+(siehe 10.12.2026).
+
+Deshalb zwei Wege ueber den Pi, beide auf Anwendungsebene:
+
+- **Hinein** (Besucher): Apache-vhost `home.hase10.de` auf
+  `192.168.179.5:443` proxyt auf die k3s-Nodes `:30081` (NodePort).
+- **Hinaus** (Scanner): Der Pod schickt seine Proben durch einen
+  Forward-Proxy, den derselbe Apache auf `192.168.179.5:3128` anbietet.
+  Er darf nur von den drei Node-IPs benutzt werden und nur Ziele in
+  `192.168.181.0/24` ansprechen.
+
+## Aufbau
+
+```
+Browser (Heimnetz 192.168.179.0/24)
+  |  HTTPS, SNI home.hase10.de
+  v
+Apache auf dem Pi, 192.168.179.5:443    (sites-enabled/030-home.conf)
+  |  ProxyPass balancer://k3shome  (192.168.179.91/92/93:30081)
+  v
+Service home (NodePort 30081)  ->  Pod home:8080 / Namespace fbsh
+                                      |
+                                      |  HTTP GET durch den Forward-Proxy
+                                      v
+                        Apache 192.168.179.5:3128
+                        (conf-available/lan-scan-proxy.conf)
+                                      |
+                                      v
+                        192.168.181.0/24
+                        Ports: 80, 443, 3000, 5000, 8000, 8080,
+                               8081, 8082, 8083, 8088, 8443, 9000
+```
+
+Der Scan laeuft im Hintergrund alle `SCAN_INTERVAL` Sekunden (600).
+Ein toter Host kostet zwei kurze Zeitueberlaeufe; ein lebender antwortet
+auf einen geschlossenen Port in Millisekunden ("Host ist da") - daran
+erkennt der Scanner, ob er die restlichen Ports noch probieren muss.
+
+## Dateien
+
+| Datei | Inhalt |
+| --- | --- |
+| `home/app.py` | Webserver + Scanner, nur stdlib |
+| `home/test_app.py` | 12 Tests (ohne Netz) |
+| `Dockerfile.home` | Image fuer den Pod |
+| `k8s/home.yaml` | Deployment + Service (NodePort 30081) |
+| `howto_home.md` | diese Datei |
+
+Auf dem Pi:
+
+| Datei | Inhalt |
+| --- | --- |
+| `/etc/apache2/conf-available/lan-scan-proxy.conf` | Forward-Proxy 3128 |
+| `/etc/apache2/sites-available/030-home.conf` | vhost home.hase10.de |
+
+## Seite
+
+- `/` — Liste: URL, Status, Titel, ggf. Weiterleitung; aktualisiert
+  sich alle 30 s.
+- `/api/scan.json` — Rohdaten (dasselbe, was der Scanner findet).
+- `/healthz` — `ok` (Probe fuer k3s).
+- `/rescan` — stossen einen neuen Scan an (Antwort 303 auf `/`).
+
+Konfiguration ueber Umgebungsvariablen (alle optional):
+
+| Variable | Standard | Bedeutung |
+| --- | --- | --- |
+| `PROXY` | `192.168.179.5:3128` | Forward-Proxy auf dem Pi |
+| `SCAN_NET` | `192.168.181.0/24` | zu scannendes Netz |
+| `SCAN_PORTS` | siehe `k8s/home.yaml` | Portliste |
+| `SCAN_INTERVAL` | `600` | Pause zwischen Scans (s) |
+| `SCAN_WORKERS` | `48` | parallele Proben |
+| `PROXY_TIMEOUT` | `2.5` | Zeitlimit einer Probe (s) |
+| `PORT` | `8080` | HTTP-Port im Pod |
+
+## Image bauen
+
+```
+cd ~/fbsh
+sg docker -c 'docker buildx build --platform linux/amd64,linux/arm64 \
+  -f Dockerfile.home -t inkassodeppen/home:0.1.0 --push .'
+```
+
+## Im k3s anwenden
+
+```
+kubectl apply -f k8s/home.yaml
+kubectl -n fbsh rollout status deploy/home
+kubectl -n fbsh get svc home
+```
+
+**Hinweis zur openclaw-Rolle:** Sie darf im Namespace `fbsh` derzeit
+keine Deployments und keine Services anlegen. Das Manifest muss deshalb
+mit Admin-Rechten angewendet werden (wie die RBAC-Datei am 19.12.).
+
+## Auf dem Pi
+
+### Forward-Proxy (`lan-scan-proxy.conf`)
+
+```
+a2enmod proxy_connect
+a2enconf lan-scan-proxy
+systemctl restart apache2          # Listen 3128 -> restart, kein reload
+```
+
+Die Datei enthaelt:
+
+- `Listen 192.168.179.5:3128`
+- `ProxyRequests On`, `ProxyTimeout 5`,
+  `AllowCONNECT 80 443 3000 5000 8000 8080 8081 8082 8083 8088 8443 9000`
+- ein `<Proxy "*">` mit `<RequireAll>` und zwei `Require expr`:
+  - Client muss `192.168.179.91/92/93` sein (Pod-Verkehr wird auf die
+    Node-IP gemasquert),
+  - `%{THE_REQUEST}` muss ein Ziel in `192.168.181.0/24` nennen
+    (absolute URL oder CONNECT).
+
+Direkt vom Pi (oder aus dem Heimnetz) antwortet der Proxy mit 403 — so
+gewollt. `ProxyTimeout` begrenzt nicht das Verbinden (das macht das
+ARP-Warten: ~3 s pro totem Host); deshalb der kurze `PROXY_TIMEOUT` im
+Scanner.
+
+### vhost (`030-home.conf`)
+
+```
+a2enmod lbmethod_byrequests
+a2ensite 030-home
+apache2ctl configtest && systemctl reload apache2
+```
+
+Der vhost nimmt das Wildcard-Zertifikat
+`/etc/letsencrypt/live/hase10-wildcard/` (deckt `*.hase10.de` ab), laesst
+nur `192.168.179.0/24` zu und proxyt per Balancer auf die drei Node-IPs
+`:30081`.
+
+**Wichtig:** `lbmethod_byrequests` muss aktiv sein. Ohne das Modul
+startet Apache nach dem reload nicht mehr:
+`AH02432: Cannot find LB Method: byrequests`. `configtest` meldet
+das nicht.
+
+## DNS
+
+`home.hase10.de  A  192.168.179.5` — muss im DNS-Zone-Eintrag bei IONOS
+angelegt werden (analog `sftp-backup.hase10.de`). Die Agenten-Rolle hat
+nur lesende DNS-Rechte; der Eintrag fehlt noch (Stand 19.12.2026).
+
+## Pruefen
+
+```
+# Pod
+kubectl -n fbsh rollout status deploy/home
+kubectl -n fbsh logs deploy/home --tail=20
+kubectl -n fbsh exec deploy/home -- python3 /app/app.py --once   # (dauert ~30 s)
+
+# vhost auf dem Pi (DNS noch nicht gesetzt -> --resolve)
+curl -sk --resolve home.hase10.de:443:192.168.179.5 https://home.hase10.de/healthz
+curl -sk --resolve home.hase10.de:443:192.168.179.5 https://home.hase10.de/api/scan.json
+
+# Tests
+python3 home/test_app.py
+```
+
+## Grenzen
+
+- **Ein Klick fuehrt nicht zum Ziel.** Die gelisteten Adressen liegen im
+  Netz `192.168.181.0/24`; der Router isoliert es gegen das Heimnetz.
+  Erreichbar sind sie vom Pi (und aus `192.168.181.0/24`). Einzelne
+  Dienste bekommen eigene Pi-vhosts (z. B. `cam_videos.hase10.de`).
+- **Keine Anmeldung**, aber nur aus dem Heimnetz
+  (`Require ip 192.168.179.0/24` in `030-home.conf`).
+- Der Scan ist eine Momentaufnahme (hoechstens 10 min alt). Ein Port,
+  der nicht in `SCAN_PORTS` steht, wird nicht gefunden.
+- Der Scanner kann nur sehen, was der Pi mit seinem eth0 sieht.
+
+## Fehlerbilder
+
+| Symptom | Ursache | Abhilfe |
+| --- | --- | --- |
+| Apache startet nach reload nicht mehr, `Cannot find LB Method: byrequests` | `mod_lbmethod_byrequests` fehlt | `a2enmod lbmethod_byrequests`, restart |
+| Proxy antwortet 403 auch vom Pod | `Require expr` — Client-IP oder Ziel ausserhalb erlaubter Netze | `tail /var/log/apache2/lan-scan-proxy-error.log` |
+| Port 3128 lauscht nach reload nicht | `Listen` wird beim reload nicht neu gebunden | `systemctl restart apache2` |
+| `MaxRequestWorkers` im Apache-Log | Scanner hat Verbindungen offen gelassen (frueher) | behoben: `probe()` schliesst im `finally` |
+| Scan findet nur 2 Hosts | Verbindung zum Proxy kaputt / Apache down | `systemctl is-active apache2` auf dem Pi, `/api/scan.json` pruefen |
+| `--once` dauert ~2 min | `PROXY_TIMEOUT` zu gross oder viele Filter-Ports | Standard 2.5 s; ein toter Host kostet 2 Proben |
+
+Doku der Pi-Konfiguration: dieselben Handgriffe wie beim vhost
+`cam_videos.hase10.de` (020-cam-videos.conf).
