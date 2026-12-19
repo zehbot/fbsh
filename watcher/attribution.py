@@ -324,6 +324,19 @@ class Attribution:
                         events += self._finish_one(self._last_burst(ts), "wash",
                                                    False, estimated=True)
                     st["state"] = "IDLE"
+                    # Den Lauf wirklich abschliessen: sonst blieb `start`
+                    # stehen und der naechste Ausschlag erbte die alte
+                    # Startzeit (19.12.: Startmail 15:10 mit "Startzeit 12:10").
+                    st["start"] = None
+                    st["samples"] = []
+                    st["bursts"] = []
+                    st["low_since"] = None
+                    st["wash_start"] = None
+                    st["dryer_start"] = None
+                    st["wash_kwh"] = 0.0
+                    st["dryer_kwh"] = 0.0
+                    st["high_streak"] = 0
+                    st["run_peak"] = 0.0
         return events
 
     def _recent_burst(self, ts, minutes=25):
