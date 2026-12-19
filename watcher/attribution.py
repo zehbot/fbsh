@@ -215,6 +215,16 @@ class Attribution:
 
         # --- unter der Schwelle
         if st["state"] == "IDLE":
+            # Ein einzelner Ausschlag ueber der Schwelle, auf den sofort
+            # wieder Leerlauf folgt, wird nie zu einem Lauf. Ohne diese
+            # Ruecksetzung bleibt sein Startzeitpunkt liegen, bis Tage spaeter
+            # der naechste Lauf beginnt - der erbte die alte Startzeit
+            # (19.12.2026: "Laufzeit 39:20:00").
+            if st.get("start"):
+                st["start"] = None
+                st["samples"] = []
+                st["bursts"] = []
+                st["run_peak"] = 0.0
             return events
         if st["low_since"] is None:
             st["low_since"] = key

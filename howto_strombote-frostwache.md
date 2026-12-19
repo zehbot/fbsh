@@ -1,6 +1,6 @@
 # Strombote und Frostwache im k3s
 
-Stand: 14.12.2026 — Image `inkassodeppen/watcher:0.1.1`, Namespace `fbsh`.
+Stand: 19.12.2026 — Image `inkassodeppen/watcher:0.1.2`, Namespace `fbsh`.
 
 Beide Dienste laufen als Workloads im Cluster und holen ihre Daten **direkt**
 aus der InfluxDB (Read-Token). Der Umzug von cbot15 ist abgeschlossen, die
@@ -126,6 +126,7 @@ keine Geheimnisse. `--local` laesst die Ablage weg.
 | Kein Log, keine Mail, `samples` hat immer nur 1 Eintrag | `run_gap` war fest 8 min, Collector schreibt alle 10 → jeder Messpunkt galt als neuer Lauf | `RUN_GAP_MIN` (Standard 20) |
 | `0/0` Replicas nach `apply` | Manifest stand auf `replicas: 0` | Manifest auf 1, siehe oben |
 | Laufbeginn in der Mail ist Stunden alt | `state.json` mit altem `start` uebernommen | `state.json` vor dem Neustart loeschen |
+| Laufzeit 39 h in der Endmail | einzelner Ausschlag ueber Schwelle, dann Leerlauf - `start` blieb liegen (behoben 0.1.2) | Update auf 0.1.2 |
 | Pods ewig `ContainerCreating` | Job-Template zeigt noch auf ein geloeschtes Volume | Live-Objekt pruefen, Jobs neu erzeugen |
 | `exec format error` | amd64-Image auf arm64-Knoten | Multi-Arch-Build |
 
