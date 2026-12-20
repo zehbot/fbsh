@@ -49,7 +49,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: frostwache
-          image: inkassodeppen/watcher:0.1.3
+          image: inkassodeppen/watcher:0.1.4
           args:
             - /app/frostwache.py
             - --config

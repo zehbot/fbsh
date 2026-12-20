@@ -1,6 +1,6 @@
 # Strombote und Frostwache im k3s
 
-Stand: 19.12.2026 — Image `inkassodeppen/watcher:0.1.3`, Namespace `fbsh`.
+Stand: 20.12.2026 — Image `inkassodeppen/watcher:0.1.4`, Namespace `fbsh`.
 
 Beide Dienste laufen als Workloads im Cluster und holen ihre Daten **direkt**
 aus der InfluxDB (Read-Token). Der Umzug von cbot15 ist abgeschlossen, die
@@ -128,6 +128,7 @@ keine Geheimnisse. `--local` laesst die Ablage weg.
 | Laufbeginn in der Mail ist Stunden alt | `state.json` mit altem `start` uebernommen | `state.json` vor dem Neustart loeschen |
 | Laufzeit 39 h in der Endmail | einzelner Ausschlag ueber Schwelle, dann Leerlauf - `start` blieb liegen (behoben 0.1.2) | Update auf 0.1.2 |
 | Startmail mit alter Startzeit ("Startzeit: 12:10") | `BOTH -> IDLE` raeumte `start` und Puffer nicht auf; der naechste Ausschlag erbte den alten Lauf (behoben 0.1.3) | Update auf 0.1.3, `state.json` pruefen (`start` muss `null` sein) |
+| Verbrauch zu niedrig (z. B. 0.29 statt 1.15 kWh) | `_account` rechnete mit 300 s pro Messpunkt, der Collector schreibt seit 13.12. alle 10 min; ausserdem fehlten die Proben bis zum erkannten Laufbeginn (inkl. erstem Heizstoss) (behoben 0.1.4) | Update auf 0.1.4 |
 | Pods ewig `ContainerCreating` | Job-Template zeigt noch auf ein geloeschtes Volume | Live-Objekt pruefen, Jobs neu erzeugen |
 | `exec format error` | amd64-Image auf arm64-Knoten | Multi-Arch-Build |
 

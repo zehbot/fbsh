@@ -17,6 +17,12 @@ from datetime import datetime, timedelta, timezone
 
 ISO = "%Y-%m-%dT%H:%M:%SZ"
 
+# Dauer eines Messpunkts (s), falls sie nicht aus dem Zeitstempel-Abstand kommt
+# (erster Punkt eines Laufs, oder der Collector war lange weg). Der
+# fbsh-Collector schreibt alle 10 Minuten; bis 12.12.2026 waren es 5.
+SAMPLE_SECONDS_DEFAULT = 600.0
+MAX_SAMPLE_GAP = 1800.0
+
 
 def strip_z(text):
     t = text.strip().rstrip("Z").split(".")[0]
@@ -185,6 +191,7 @@ class Attribution:
         prev_value = st["last_value"]
         st["last_sample"] = key
         st["last_value"] = value
+        dt = self._sample_seconds(prev_key, ts)
 
         # --- Laufende oder beginnende Aktivitaet
         if value > self._end_w():
@@ -209,8 +216,16 @@ class Attribution:
                 st["high_streak"] = 0
                 st["run_peak"] = 0.0
             self._append(ts, value)
-            self._account(value)
+            was_idle = st["state"] == "IDLE"
+            if not was_idle:
+                self._account(value, dt)
             events += self._transitions(ts)
+            if was_idle and st["state"] in ("WASH", "DRYER", "BOTH"):
+                # Der Uebergang hat den Lauf erkannt (fruehestens beim zweiten
+                # hohen Sample). Die Proben davor - auch der erste Heizstoss -
+                # waren noch nicht gebucht und fehlten im Verbrauch
+                # (19.12.2026: 0.29 statt 1.15 kWh).
+                self._account_backlog()
             return events
 
         # --- unter der Schwelle
@@ -253,16 +268,50 @@ class Attribution:
         if value >= self.cfg.burst_w and prev < self.cfg.burst_w:
             st["bursts"].append(ts.strftime(ISO))
 
-    def _account(self, value):
-        """Energie grob aufteilen: Grundlast an den Trockner, Rest an die Waschmaschine."""
+    def _sample_seconds(self, prev_key, ts):
+        """Dauer (s), fuer die der aktuelle Messwert steht - Abstand der Zeitstempel.
+
+        Nicht fest 300 s: der fbsh-Collector schreibt seit 13.12.2026 alle
+        10 Minuten (vorher 5). Bei einem grossen Loch (> MAX_SAMPLE_GAP) oder
+        beim ersten Punkt gilt der Standardwert.
+        """
+        if prev_key:
+            try:
+                gap = (ts - strip_z(prev_key)).total_seconds()
+            except (TypeError, ValueError):
+                gap = 0.0
+            if 60 <= gap <= MAX_SAMPLE_GAP:
+                return gap
+        return SAMPLE_SECONDS_DEFAULT
+
+    def _account_backlog(self):
+        """Gepufferte Proben eines frisch erkannten Laufs nachbuchen."""
+        prev_key = None
+        for ts_str, value in self.state["samples"]:
+            dt = SAMPLE_SECONDS_DEFAULT
+            if prev_key:
+                try:
+                    gap = (strip_z(ts_str) - strip_z(prev_key)).total_seconds()
+                    if 60 <= gap <= MAX_SAMPLE_GAP:
+                        dt = gap
+                except (TypeError, ValueError):
+                    pass
+            self._account(value, dt)
+            prev_key = ts_str
+
+    def _account(self, value, dt):
+        """Energie grob aufteilen: Grundlast an den Trockner, Rest an die Waschmaschine.
+
+        dt = Dauer (s) fuer den Messwert, siehe _sample_seconds().
+        """
         st = self.state
-        kwh = value * 300 / 3600.0 / 1000.0
+        kwh = value * dt / 3600.0 / 1000.0
         if st["state"] == "BOTH":
             base = signals(self._buffer(), ceiling=self.cfg.burst_w,
                            floor=self._noise_w())[0]
             dryer = min(value, base)
-            st["dryer_kwh"] += dryer * 300 / 3600.0 / 1000.0
-            st["wash_kwh"] += max(0.0, value - dryer) * 300 / 3600.0 / 1000.0
+            st["dryer_kwh"] += dryer * dt / 3600.0 / 1000.0
+            st["wash_kwh"] += max(0.0, value - dryer) * dt / 3600.0 / 1000.0
         elif st["state"] == "DRYER":
             st["dryer_kwh"] += kwh
         elif st["state"] == "WASH":
