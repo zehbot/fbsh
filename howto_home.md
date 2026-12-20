@@ -162,16 +162,17 @@ TTL 300). Der Pi proxyt `<octet>.hase10.de` auf den Dienst im 181er-Netz:
 | --- | --- | --- |
 | `2.hase10.de` | 192.168.179.5 | http://192.168.181.2/ (Miele-API, JSON) |
 | `8.hase10.de` | 192.168.179.5 | http://192.168.181.8/ (Reolink Web-UI) |
-| `15.hase10.de` | 192.168.179.5 | http://192.168.181.15:8082/ (PhotoPrism) |
 | `78.hase10.de` | 192.168.179.5 | https://192.168.181.78/ (Web-UI, Zertifikat ungeprueft) |
 
 Die Startseite verlinkt die jeweiligen Primaerdienste auf diese Namen
-(`home/app.py`, `OCTET_HOSTS`); die rohe IP-URL steht als Hinweis daneben.
-Nebenports (`8:8000` ONVIF/SOAP, `15:8081` miniserve mit Basic Auth) haben
-keinen eigenen Namen.
+(`home/app.py`, `PI_LINKS`); die rohe IP-URL steht als Hinweis daneben.
+`15.hase10.de` gibt es nicht: `.15:8082` (PhotoPrism) laeuft schon unter
+`cam-videos.hase10.de` (vhost `020-cam-videos.conf`), die Startseite
+verlinkt dorthin. Nebenports (`8:8000` ONVIF/SOAP, `15:8081` miniserve
+mit Basic Auth) haben keinen eigenen Namen.
 
 Apache auf dem Pi: `/etc/apache2/sites-available/040-octet-hosts.conf`
-(vier vhosts auf 192.168.179.5:443, Wildcard-Zertifikat, `Require ip
+(drei vhosts auf 192.168.179.5:443, Wildcard-Zertifikat, `Require ip
 192.168.179.0/24`; bei `78.hase10.de` ist `SSLProxyEngine On` und die
 Zertifikatspruefung aus).
 
@@ -187,7 +188,7 @@ NODATA (NOERROR, 0 Antworten) - wie fuer `localtest.me` (127.0.0.1).
 Das ist ihr DNS-Rebind-Schutz, der Antworten mit privaten IPs schluckt;
 die alten hase10.de-Namen gehen durch (stehen wohl in der Ausnahmeliste).
 In der FRITZ!Box unter Heimnetz -> Netzwerk -> Netzwerkeinstellungen ->
-DNS-Rebind-Schutz die vier Namen (oder `hase10.de`) als Ausnahme
+DNS-Rebind-Schutz die drei Namen 2/8/78 (oder `hase10.de`) als Ausnahme
 eintragen, dann `getent hosts 8.hase10.de` auf dem Pi pruefen.
 
 ## DNS

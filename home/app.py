@@ -26,13 +26,14 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
-# Auf dem Pi zeigt <octet>.hase10.de per Reverse-Proxy auf den Dienst:
-#   OCTET_HOSTS[host] = Port, den der vhost <octet>.hase10.de anspricht.
-OCTET_HOSTS = {
-    "192.168.181.2": 80,
-    "192.168.181.8": 80,
-    "192.168.181.15": 8082,
-    "192.168.181.78": 443,
+# Namen, unter denen ein Dienst auf dem Pi per Reverse-Proxy erreichbar ist:
+# (Host, Port) -> URL. Die <octet>.hase10.de-Vhosts stehen in 040-octet-hosts.conf;
+# .15 (PhotoPrism auf 8082) laeuft unter cam-videos.hase10.de (020-cam-videos.conf).
+PI_LINKS = {
+    ("192.168.181.2", 80): "https://2.hase10.de/",
+    ("192.168.181.8", 80): "https://8.hase10.de/",
+    ("192.168.181.15", 8082): "https://cam-videos.hase10.de/",
+    ("192.168.181.78", 443): "https://78.hase10.de/",
 }
 TLS_PORTS = {443, 8443}
 
@@ -53,11 +54,8 @@ def url_for(host, port, scheme):
 
 
 def pi_url(result):
-    """Link ueber den Pi-Reverse-Proxy (<octet>.hase10.de), falls vorhanden."""
-    if OCTET_HOSTS.get(result["host"]) == result["port"]:
-        octet = result["host"].rsplit(".", 1)[1]
-        return "https://" + octet + ".hase10.de/"
-    return ""
+    """Link ueber den Pi-Reverse-Proxy, falls fuer den Dienst einer bekannt ist."""
+    return PI_LINKS.get((result["host"], result["port"]), "")
 
 
 def default_hosts(net="192.168.181.0/24"):
