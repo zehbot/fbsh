@@ -118,6 +118,19 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(len(res), 1)
 
 
+class CamTests(unittest.TestCase):
+    def test_seite_zeigt_webcam_stream(self):
+        snap = {"results": [], "scanning": False, "started": None,
+                "finished": None, "duration": None}
+        page = app.render_page(snap)
+        self.assertIn('src="/cam.mjpg"', page)
+        self.assertIn('href="/camsnap"', page)
+
+    def test_default_cam_url(self):
+        cfg = app.config_from_env({})
+        self.assertTrue(cfg["cam_url"].endswith("/camsnap"))
+
+
 class ConfigTests(unittest.TestCase):
     def test_standardwerte(self):
         cfg = app.config_from_env({})

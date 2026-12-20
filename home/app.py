@@ -24,6 +24,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
 
 TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 # Namen, unter denen ein Dienst auf dem Pi per Reverse-Proxy erreichbar ist:
@@ -56,6 +57,31 @@ def url_for(host, port, scheme):
 def pi_url(result):
     """Link ueber den Pi-Reverse-Proxy, falls fuer den Dienst einer bekannt ist."""
     return PI_LINKS.get((result["host"], result["port"]), "")
+
+
+CAM_URL_DEFAULT = "https://home.hase10.de/camsnap"
+
+
+def fetch_snapshot(url, timeout=10.0):
+    """Ein Webcam-JPEG holen. Die URL zeigt auf den Pi-Vhost /camsnap
+    (der haelt die Kamerazugangsdaten; der Pod sieht sie nie)."""
+    parts = urlsplit(url)
+    conn = None
+    try:
+        conn = http.client.HTTPSConnection(parts.hostname, parts.port or 443,
+                                           timeout=timeout)
+        conn.request("GET", parts.path or "/")
+        resp = conn.getresponse()
+        data = resp.read()
+        status = resp.status
+    except Exception:
+        return None
+    finally:
+        if conn is not None:
+            conn.close()
+    if status != 200 or not data.startswith(b"\xff\xd8"):
+        return None
+    return data
 
 
 def default_hosts(net="192.168.181.0/24"):
@@ -169,6 +195,7 @@ def config_from_env(env=None):
         "workers": int(env.get("SCAN_WORKERS", "12")),
         "timeout": float(env.get("PROXY_TIMEOUT", "5")),
         "listen_port": int(env.get("PORT", "8080")),
+        "cam_url": env.get("CAM_URL", CAM_URL_DEFAULT),
     }
 
 
@@ -253,7 +280,11 @@ def render_page(snap):
 <style>
  body { font-family: system-ui, sans-serif; margin: 2rem; background: #f6f7f9; color: #1c1c1c; }
  h1 { font-size: 1.4rem; }
+ h2 { font-size: 1.1rem; margin-top: 1.6rem; }
  .meta { color: #666; margin-bottom: 1.2rem; }
+ .cam img { max-width: min(100%, 720px); border: 1px solid #d9dde3;
+            border-radius: 6px; background: #000; }
+ .cam .hint { color: #666; font-size: .85rem; }
  ul { list-style: none; padding: 0; display: grid; gap: .6rem;
       grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); }
  li { background: #fff; border: 1px solid #d9dde3; border-radius: 6px; padding: .7rem .9rem; }
@@ -268,6 +299,9 @@ def render_page(snap):
 <body>
 <h1>Dienste in 192.168.181.0/24</h1>
 <div class="meta">""" + html.escape(status) + """</div>
+<h2>Webcam (192.168.181.8)</h2>
+<p class="cam"><img src="/cam.mjpg" alt="Webcam"><br>
+<span class="hint"><a href="/camsnap">Standbild</a> &middot; Stream: ~2 Bilder/s ueber den Pi</span></p>
 <ul>
 """ + "\n".join(rows) + """
 </ul>
@@ -295,6 +329,28 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _serve_cam(self):
+        """MJPEG-Stream: laufend Webcam-Schnappschuesse als multipart."""
+        url = (self.cfg or {}).get("cam_url") or CAM_URL_DEFAULT
+        self.send_response(200)
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            while True:
+                t0 = time.monotonic()
+                jpg = fetch_snapshot(url)
+                if jpg:
+                    self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\n"
+                                     b"Content-Length: " + str(len(jpg)).encode()
+                                     + b"\r\n\r\n" + jpg + b"\r\n")
+                    self.wfile.flush()
+                wait = 0.5 - (time.monotonic() - t0)
+                if wait > 0:
+                    time.sleep(wait)
+        except OSError:
+            return      # Client hat die Verbindung geschlossen
+
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path in ("/", "/index.html"):
@@ -305,6 +361,8 @@ class Handler(BaseHTTPRequestHandler):
                        "application/json; charset=utf-8")
         elif path == "/healthz":
             self._send(200, "ok", "text/plain; charset=utf-8")
+        elif path == "/cam.mjpg":
+            self._serve_cam()
         elif path == "/rescan":
             self.state.wake.set()
             self._send(303, "", "text/plain; charset=utf-8",

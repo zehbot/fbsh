@@ -191,6 +191,28 @@ In der FRITZ!Box unter Heimnetz -> Netzwerk -> Netzwerkeinstellungen ->
 DNS-Rebind-Schutz die drei Namen 2/8/78 (oder `hase10.de`) als Ausnahme
 eintragen, dann `getent hosts 8.hase10.de` auf dem Pi pruefen.
 
+## Webcam-Stream (seit 20.12.2026)
+
+Die Seite zeigt oben einen Live-Blick auf die Reolink-Kamera (192.168.181.8,
+RLC-410-5MP). Ziel: die Kamera nur noch lokal zu betreiben (kein Cloud-Zugriff
+noetig).
+
+- **Pi** (`030-home.conf`): `/camsnap` holt per
+  `RewriteRule ... [P]` einen Schnappschuss von
+  `http://192.168.181.8/cgi-bin/api.cgi?cmd=Snap&channel=0&width=1280&height=720&...`.
+  Die Kamerazugangsdaten stehen nur dort (auf dem Pi); der Pod sieht sie nie.
+  `ProxyPass` mit Query-String hat nicht funktioniert (Kamera antwortete 404),
+  deshalb die `RewriteRule`.
+- **Pod** (`home/app.py`): `/cam.mjpg` ist ein MJPEG-Stream
+  (`multipart/x-mixed-replace`, ~2 Bilder/s): je Bild ein HTTPS-Abruf von
+  `https://home.hase10.de/camsnap` (Standard-Zertifikatspruefung, im Pod ok).
+  `CAM_URL` aendert die Quelle per Env.
+- Die Seite bindet `<img src="/cam.mjpg">` ein; `/camsnap` liefert das
+  Standbild. Die Bildgroesse ist im Pi-Vhost fest (1280x720, ~88 KB pro Bild).
+- **Gastnetz only:** Stream und Standbild laufen komplett im Gastnetz/Pi; eine
+  Internetverbindung der Kamera ist dafuer nicht noetig. Der FTP-Upload der
+  Kamera auf cbot15 (192.168.181.15) bleibt lokal.
+
 ## DNS
 
 `home.hase10.de  A  192.168.179.5` — muss im DNS-Zone-Eintrag bei IONOS
