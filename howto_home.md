@@ -152,6 +152,39 @@ startet Apache nach dem reload nicht mehr:
 `AH02432: Cannot find LB Method: byrequests`. `configtest` meldet
 das nicht.
 
+## Octet-Hosts: <octet>.hase10.de (seit 20.12.2026)
+
+Jeder Host mit Web-Zugriff im 192.168.181.0/24 bekommt einen Namen nach dem
+Muster `[4.Octet].hase10.de` — A-Record auf **192.168.179.5** (den Pi,
+TTL 300). Der Pi proxyt `<octet>.hase10.de` auf den Dienst im 181er-Netz:
+
+| Name | A-Record | Pi-Upstream |
+| --- | --- | --- |
+| `2.hase10.de` | 192.168.179.5 | http://192.168.181.2/ (Miele-API, JSON) |
+| `8.hase10.de` | 192.168.179.5 | http://192.168.181.8/ (Reolink Web-UI) |
+| `15.hase10.de` | 192.168.179.5 | http://192.168.181.15:8082/ (PhotoPrism) |
+| `78.hase10.de` | 192.168.179.5 | https://192.168.181.78/ (Web-UI, Zertifikat ungeprueft) |
+
+Die Startseite verlinkt die jeweiligen Primaerdienste auf diese Namen
+(`home/app.py`, `OCTET_HOSTS`); die rohe IP-URL steht als Hinweis daneben.
+Nebenports (`8:8000` ONVIF/SOAP, `15:8081` miniserve mit Basic Auth) haben
+keinen eigenen Namen.
+
+Apache auf dem Pi: `/etc/apache2/sites-available/040-octet-hosts.conf`
+(vier vhosts auf 192.168.179.5:443, Wildcard-Zertifikat, `Require ip
+192.168.179.0/24`; bei `78.hase10.de` ist `SSLProxyEngine On` und die
+Zertifikatspruefung aus).
+
+```
+a2ensite 040-octet-hosts && apache2ctl configtest && systemctl reload apache2
+curl -sk --resolve 8.hase10.de:443:192.168.179.5 https://8.hase10.de/
+```
+
+**Hinweis:** Der Gast-Router (192.168.181.1) beantwortet die neuen Namen
+anfangs mit NODATA (leere Antwort, NOERROR). Erst wenn sein Cache
+ablaeuft, loest `getent hosts 8.hase10.de` auf dem Pi auf; `dig @8.8.8.8`
+und die autoritativen NS liefern sofort 192.168.179.5.
+
 ## DNS
 
 `home.hase10.de  A  192.168.179.5` — muss im DNS-Zone-Eintrag bei IONOS
