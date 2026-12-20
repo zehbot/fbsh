@@ -48,6 +48,18 @@ class UrlTests(unittest.TestCase):
         self.assertEqual(app.url_for("192.168.181.15", 8082, "http"), "http://192.168.181.15:8082/")
 
 
+class PiUrlTests(unittest.TestCase):
+    def test_primere_dienste_bekommen_pi_namen(self):
+        self.assertEqual(app.pi_url({"host": "192.168.181.8", "port": 80}), "https://8.hase10.de/")
+        self.assertEqual(app.pi_url({"host": "192.168.181.15", "port": 8082}), "https://15.hase10.de/")
+        self.assertEqual(app.pi_url({"host": "192.168.181.78", "port": 443}), "https://78.hase10.de/")
+
+    def test_kein_name_fuer_nebenports_und_unbekannte_hosts(self):
+        self.assertEqual(app.pi_url({"host": "192.168.181.15", "port": 8081}), "")
+        self.assertEqual(app.pi_url({"host": "192.168.181.99", "port": 80}), "")
+        self.assertEqual(app.pi_url({"host": "192.168.181.8", "port": 8000}), "")
+
+
 class HostsTests(unittest.TestCase):
     def test_default_hosts_sind_254(self):
         hosts = app.default_hosts("192.168.181.0/24")

@@ -26,6 +26,14 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+# Auf dem Pi zeigt <octet>.hase10.de per Reverse-Proxy auf den Dienst:
+#   OCTET_HOSTS[host] = Port, den der vhost <octet>.hase10.de anspricht.
+OCTET_HOSTS = {
+    "192.168.181.2": 80,
+    "192.168.181.8": 80,
+    "192.168.181.15": 8082,
+    "192.168.181.78": 443,
+}
 TLS_PORTS = {443, 8443}
 
 
@@ -42,6 +50,14 @@ def url_for(host, port, scheme):
     if (scheme == "http" and port == 80) or (scheme == "https" and port == 443):
         return scheme + "://" + host + "/"
     return scheme + "://" + host + ":" + str(port) + "/"
+
+
+def pi_url(result):
+    """Link ueber den Pi-Reverse-Proxy (<octet>.hase10.de), falls vorhanden."""
+    if OCTET_HOSTS.get(result["host"]) == result["port"]:
+        octet = result["host"].rsplit(".", 1)[1]
+        return "https://" + octet + ".hase10.de/"
+    return ""
 
 
 def default_hosts(net="192.168.181.0/24"):
@@ -215,10 +231,14 @@ def render_page(snap):
         extra = ""
         if loc:
             extra = " <span class=\"loc\">&#8594; " + html.escape(loc) + "</span>"
+        show = pi_url(r) or r["url"]
+        hint = ""
+        if show != r["url"]:
+            hint = " <span class=\"loc\">(" + html.escape(r["url"]) + ")</span>"
         rows.append(
-            "<li><a href=\"" + html.escape(r["url"]) + "\">"
-            + html.escape(r["url"]) + "</a> <span class=\"code\">"
-            + str(r["status"]) + "</span><br><span class=\"title\">"
+            "<li><a href=\"" + html.escape(show) + "\">"
+            + html.escape(show) + "</a> <span class=\"code\">"
+            + str(r["status"]) + "</span>" + hint + "<br><span class=\"title\">"
             + html.escape(title) + "</span>" + extra + "</li>")
     if not rows:
         rows.append("<li class=\"none\">Noch keine Dienste gefunden.</li>")
