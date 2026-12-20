@@ -180,10 +180,15 @@ a2ensite 040-octet-hosts && apache2ctl configtest && systemctl reload apache2
 curl -sk --resolve 8.hase10.de:443:192.168.179.5 https://8.hase10.de/
 ```
 
-**Hinweis:** Der Gast-Router (192.168.181.1) beantwortet die neuen Namen
-anfangs mit NODATA (leere Antwort, NOERROR). Erst wenn sein Cache
-ablaeuft, loest `getent hosts 8.hase10.de` auf dem Pi auf; `dig @8.8.8.8`
-und die autoritativen NS liefern sofort 192.168.179.5.
+**Hinweis (Stand 20.12. 13:45):** Die autoritativen NS und 1.1.1.1 /
+8.8.8.8 / 9.9.9.9 liefern sofort 192.168.179.5. Die FRITZ!Box
+(192.168.179.1 und 192.168.181.1) antwortet fuer die neuen Namen aber mit
+NODATA (NOERROR, 0 Antworten) - wie fuer `localtest.me` (127.0.0.1).
+Das ist ihr DNS-Rebind-Schutz, der Antworten mit privaten IPs schluckt;
+die alten hase10.de-Namen gehen durch (stehen wohl in der Ausnahmeliste).
+In der FRITZ!Box unter Heimnetz -> Netzwerk -> Netzwerkeinstellungen ->
+DNS-Rebind-Schutz die vier Namen (oder `hase10.de`) als Ausnahme
+eintragen, dann `getent hosts 8.hase10.de` auf dem Pi pruefen.
 
 ## DNS
 
