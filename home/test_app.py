@@ -126,6 +126,12 @@ class CamTests(unittest.TestCase):
         self.assertIn('src="/cam.mjpg"', page)
         self.assertIn('href="/camsnap"', page)
 
+    def test_vollbildseite_und_link(self):
+        self.assertIn('src="/cam.mjpg"', app.CAM_PAGE)
+        snap = {"results": [], "scanning": False, "started": None,
+                "finished": None, "duration": None}
+        self.assertIn('href="/cam"', app.render_page(snap))
+
     def test_default_cam_url(self):
         cfg = app.config_from_env({})
         self.assertTrue(cfg["cam_url"].endswith("/camsnap"))

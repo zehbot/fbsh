@@ -208,7 +208,8 @@ noetig).
   `https://home.hase10.de/camsnap` (Standard-Zertifikatspruefung, im Pod ok).
   `CAM_URL` aendert die Quelle per Env.
 - Die Seite bindet `<img src="/cam.mjpg">` ein; `/camsnap` liefert das
-  Standbild. Die Bildgroesse ist im Pi-Vhost fest (1280x720, ~88 KB pro Bild).
+  Standbild, `/cam` ist eine eigene Vollbild-Seite (Link "Vollbild in neuem
+  Fenster"; Klick ins Bild = requestFullscreen, Esc beendet). Die Bildgroesse ist im Pi-Vhost fest (1280x720, ~88 KB pro Bild).
 - **Gastnetz only:** Stream und Standbild laufen komplett im Gastnetz/Pi; eine
   Internetverbindung der Kamera ist dafuer nicht noetig. Der FTP-Upload der
   Kamera auf cbot15 (192.168.181.15) bleibt lokal.

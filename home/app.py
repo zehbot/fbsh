@@ -248,6 +248,47 @@ def fmt_time(epoch):
     return time.strftime("%d.%m.%Y %H:%M:%S", time.localtime(epoch))
 
 
+CAM_PAGE = """<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Webcam</title>
+<style>
+ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+ img { width: 100vw; height: 100vh; object-fit: contain; display: block;
+       cursor: zoom-in; }
+ #tip { position: fixed; left: 12px; bottom: 10px; color: #bbb;
+        font: .85rem system-ui, sans-serif; background: rgba(0,0,0,.55);
+        padding: 4px 8px; border-radius: 6px; }
+ :fullscreen { background: #000; }
+</style>
+</head>
+<body>
+<img id="cam" src="/cam.mjpg" alt="Webcam" title="Klick fuer Vollbild">
+<div id="tip">Klick ins Bild = Vollbild &middot; Esc beendet</div>
+<script>
+ (function () {
+   var img = document.getElementById("cam");
+   var tip = document.getElementById("tip");
+   function toggle() {
+     if (!document.fullscreenElement) {
+       if (tip) tip.style.display = "none";
+       (document.documentElement.requestFullscreen ||
+        function () {}).call(document.documentElement);
+     } else {
+       document.exitFullscreen();
+     }
+   }
+   img.addEventListener("click", toggle);
+   document.addEventListener("dblclick", toggle);
+ })();
+</script>
+</body>
+</html>
+"""
+
+
 def render_page(snap):
     rows = []
     for r in snap["results"]:
@@ -301,7 +342,7 @@ def render_page(snap):
 <div class="meta">""" + html.escape(status) + """</div>
 <h2>Webcam (192.168.181.8)</h2>
 <p class="cam"><img src="/cam.mjpg" alt="Webcam"><br>
-<span class="hint"><a href="/camsnap">Standbild</a> &middot; Stream: ~2 Bilder/s ueber den Pi</span></p>
+<span class="hint"><a href="/camsnap">Standbild</a> &middot; <a href="/cam" target="_blank" rel="noopener">Vollbild in neuem Fenster</a> &middot; Stream: ~2 Bilder/s ueber den Pi</span></p>
 <ul>
 """ + "\n".join(rows) + """
 </ul>
@@ -363,6 +404,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, "ok", "text/plain; charset=utf-8")
         elif path == "/cam.mjpg":
             self._serve_cam()
+        elif path in ("/cam", "/cam.html"):
+            self._send(200, CAM_PAGE)
         elif path == "/rescan":
             self.state.wake.set()
             self._send(303, "", "text/plain; charset=utf-8",
