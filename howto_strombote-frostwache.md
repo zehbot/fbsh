@@ -1,6 +1,6 @@
 # Strombote, Frostwache und Lueftungswache im k3s
 
-Stand: 24.12.2026 — Image `inkassodeppen/watcher:0.1.7`, Namespace `fbsh`.
+Stand: 24.12.2026 — Image `inkassodeppen/watcher:0.1.8`, Namespace `fbsh`.
 
 Die Dienste laufen als Workloads im Cluster und holen ihre Daten **direkt**
 aus der InfluxDB (Read-Token). Der Umzug von cbot15 ist abgeschlossen, die
@@ -134,12 +134,12 @@ keine Geheimnisse. `--local` laesst die Ablage weg.
 
 | Bild | Ursache | Abhilfe |
 |---|---|---|
-| Kein Log, keine Mail, `samples` hat immer nur 1 Eintrag | `run_gap` war fest 8 min, Collector schreibt alle 10 → jeder Messpunkt galt als neuer Lauf | `RUN_GAP_MIN` (Standard 20) |
+| Kein Log, keine Mail, `samples` hat immer nur 1 Eintrag | `run_gap` war fest 8 min, Collector schrieb damals alle 10 → jeder Messpunkt galt als neuer Lauf | `RUN_GAP_MIN` (Standard 20) |
 | `0/0` Replicas nach `apply` | Manifest stand auf `replicas: 0` | Manifest auf 1, siehe oben |
 | Laufbeginn in der Mail ist Stunden alt | `state.json` mit altem `start` uebernommen | `state.json` vor dem Neustart loeschen |
 | Laufzeit 39 h in der Endmail | einzelner Ausschlag ueber Schwelle, dann Leerlauf - `start` blieb liegen (behoben 0.1.2) | Update auf 0.1.2 |
 | Startmail mit alter Startzeit ("Startzeit: 12:10") | `BOTH -> IDLE` raeumte `start` und Puffer nicht auf; der naechste Ausschlag erbte den alten Lauf (behoben 0.1.3) | Update auf 0.1.3, `state.json` pruefen (`start` muss `null` sein) |
-| Verbrauch zu niedrig (z. B. 0.29 statt 1.15 kWh) | `_account` rechnete mit 300 s pro Messpunkt, der Collector schreibt seit 13.12. alle 10 min; ausserdem fehlten die Proben bis zum erkannten Laufbeginn (inkl. erstem Heizstoss) (behoben 0.1.4) | Update auf 0.1.4 |
+| Verbrauch zu niedrig (z. B. 0.29 statt 1.15 kWh) | `_account` rechnete mit 300 s pro Messpunkt, der Collector schrieb damals (13.–24.12.) alle 10 min; ausserdem fehlten die Proben bis zum erkannten Laufbeginn (inkl. erstem Heizstoss) (behoben 0.1.4) | Update auf 0.1.4 |
 | Pods ewig `ContainerCreating` | Job-Template zeigt noch auf ein geloeschtes Volume | Live-Objekt pruefen, Jobs neu erzeugen |
 | `exec format error` | amd64-Image auf arm64-Knoten | Multi-Arch-Build |
 | `FEHLER: THERMOSTATS ist leer` | Image ohne Default-Liste und keine `THERMOSTATS` in der Env | `THERMOSTATS` in der Container-Env setzen (kommagetrennt) |
@@ -157,7 +157,7 @@ Aus einem Jahr Messdaten abgeleitet (`STRATEGIE.md`):
 - **Waschmaschine** — Heizstoss ab `BURST_W=1800` (`~2200 W`), dazwischen `~100 W`
 
 Der Automat urteilt fruehestens nach **zwei** Messpunkten ueber der Schwelle.
-Bei 10-Minuten-Takt heisst das: Startmail 10–20 Minuten nach dem Einschalten,
+Bei 5-Minuten-Takt heisst das: Startmail 5–10 Minuten nach dem Einschalten,
 Fertig-Mail 20 Minuten nachdem die Leistung unter `END_W=70` gefallen ist.
 
 Beispiel 14.12.2026: Waschmaschine 09:30–11:30 (2221 W Stoss), Trockner

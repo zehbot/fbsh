@@ -561,7 +561,7 @@ not one application.
 | Quantity | Rough value |
 |---|---|
 | 3 M points, 20 series | a few hundred MB compressed |
-| nightly growth at 10-minute resolution | a few MB |
+| nightly growth at 5-minute resolution | a few MB |
 | 14 archives × 2 targets | well inside 20 Gi |
 
 `BACKUP_KEEP_DAYS` counts **archives**, not days — the name is historical. With a

@@ -62,19 +62,19 @@ Anwendungen zulassen* enabled — same as for local use, see the README.
 
 ### 3.1 Already published (default)
 
-`inkassodeppen/fbsh:0.1.0` is public on Docker Hub as a manifest list:
+`inkassodeppen/fbsh:0.1.4` is public on Docker Hub as a manifest list:
 
 ```
-inkassodeppen/fbsh:0.1.0   (also :latest)
+inkassodeppen/fbsh:0.1.4   (also :latest)
 ├── linux/amd64
 └── linux/arm64             ← Raspberry Pi 4/5 with 64-bit OS / k3s
-digest sha256:f229d1fddf7d056220487e366cf33d97aa17e7ec0b874ccc17292586ed11d6aa
+digest sha256:35120485f6b730ef053300229845f8abb4926eb32bef4c7e0056c50b4f9be18b
 ```
 
 Nothing to build. Run it directly:
 
 ```bash
-docker run --rm --env-file private/.env inkassodeppen/fbsh:0.1.0 status
+docker run --rm --env-file private/.env inkassodeppen/fbsh:0.1.4 status
 ```
 
 or continue with step 4 for the Kubernetes path. To pin what runs instead of

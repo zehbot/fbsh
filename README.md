@@ -191,7 +191,7 @@ Three artefacts, all optional:
 
 | What | Where |
 |---|---|
-| public image `inkassodeppen/fbsh:0.1.0` (amd64 + arm64) | Docker Hub |
+| public image `inkassodeppen/fbsh:0.1.4` (amd64 + arm64) | Docker Hub |
 | `Dockerfile` — `python:3.12-slim` plus one `COPY`, no build step | repo root |
 | `k8s/cronjob.yaml` — namespace + CronJob, `collect` every 5 minutes | `k8s/` |
 | `backup/` — nightly InfluxDB snapshot to two targets | [howto_influx-bkup.md](howto_influx-bkup.md) |
@@ -199,7 +199,7 @@ Three artefacts, all optional:
 | `k8s/strombote.yaml`, `k8s/frostwache.yaml` — Verbrauchs- und Frostwache, Image `watcher` | [howto_strombote-frostwache.md](howto_strombote-frostwache.md) |
 
 ```bash
-docker run --rm --env-file private/.env inkassodeppen/fbsh:0.1.0 status
+docker run --rm --env-file private/.env inkassodeppen/fbsh:0.1.4 status
 docker build -t fbsh:0.1.0 .                 # build it yourself instead
 kubectl apply -f k8s/cronjob.yaml            # scheduled collection in k3s
 ```
