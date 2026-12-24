@@ -1,4 +1,4 @@
-# Strombote, Frostwache und Lueftungswache im k3s
+# Strombote, Frostwache, Lueftungswache und Muellwache im k3s
 
 Stand: 24.12.2026 — Image `inkassodeppen/watcher:0.1.10`, Namespace `fbsh`.
 
