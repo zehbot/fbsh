@@ -60,6 +60,9 @@ python3 watcher/muellwache.py --config $T/env --smtp $T/smtp.env \\
 
 ## Stolpersteine
 
+- Benachrichtigung ist nur E-Mail; SMS ist bisher nur bei Strombote eingerichtet
+  (siehe `howto_strombote-frostwache.md`).
+
 - Sonntag ist die Wochenmail da; es gibt am Sonntag `18:00` **keine**
   zusätzliche „morgen“-Mail. Der Montag-Termin steht mit `(morgen)` in der
   Wochenübersicht.

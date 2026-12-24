@@ -17,14 +17,15 @@ alten systemd-Units sind gestoppt.
 | `deploy/frostwache` | Deployment, 1 Replica | Stillstandswache Kuehl-/Gefrierteil |
 | Container `lueftungswache` | Sidecar im Pod `frostwache` | Temperaturstuerze an den Thermostaten, Poll alle 5 min |
 | `cronjob/muellwache` | CronJob, `0 18 * * *` Europe/Berlin | Müllabfuhr-Erinnerung (siehe `howto_muellwache.md`) |
-| `pvc/strombote-state` | ReadWriteMany, 1 Gi | `state.json`, `labels.csv` |
+| `pvc/strombote-state` | ReadWriteMany, 1 Gi | `state.json`, `labels.csv`, `sms/` (SMS-Konfig) |
 | `pvc/frostwache-state` | ReadWriteOnce, 1 Gi | `state.json`, `lueftungswache-state.json` |
 
 Ein **Image**, fuenf Aufrufe: `/app/strombote.py`, `/app/frostwache.py`,
 `/app/lueftungswache.py`, `/app/muellwache.py`, `/app/labelctl.py`.
 `frostwache.py`, `lueftungswache.py` und `muellwache.py` importieren
-`strombote.py`, `labelctl.py` braucht drei weitere Module — fuenf Images
-waeren fuenfmal derselbe Code.
+`strombote.py`, `notify.py` liefert den SMS-Versand (seven.io) fuer
+Strombote, `labelctl.py` braucht drei weitere Module — fuenf Images waeren
+fuenfmal derselbe Code.
 
 **Lueftungswache als Sidecar:** `lueftungswache` laeuft als zweiter Container
 im `frostwache`-Pod. Grund: das Service-Konto darf Deployments, Secrets und
@@ -35,7 +36,8 @@ mit eigener Datei `lueftungswache-state.json`; den Temperatur-Bucket setzt
 sonst auf den Verbrauchs-Bucket). `kubectl logs` braucht `-c lueftungswache`.
 
 Secrets: `strombote-env`, `strombote-smtp`, `strombote-labels`,
-`frostwache-env`, `frostwache-smtp`. Angelegt von
+`frostwache-env`, `frostwache-smtp` (SMS-Konfig liegt im PVC, siehe unten).
+Angelegt von
 `private/watcher-secrets.sh`, das die Dateien live von cbot15 holt
 (`ssh -J root@192.168.179.5 root@192.168.181.15`).
 
@@ -82,6 +84,8 @@ kubectl -n fbsh logs deploy/strombote --tail=50
 kubectl -n fbsh logs deploy/frostwache --tail=50
 kubectl -n fbsh logs deploy/frostwache -c lueftungswache --tail=50
 kubectl -n fbsh exec deploy/strombote -- cat /var/lib/strombote/state.json
+kubectl -n fbsh get cronjob muellwache
+kubectl -n fbsh logs deploy/strombote --tail=50   # MAIL ... / SMS ...
 ```
 
 **Achtung beim Lesen des Logs:** Strombote schreibt nur bei Ereignissen
@@ -94,6 +98,7 @@ Zustand im PVC:
 |---|---|
 | `state.json` | Zustandsautomat (IDLE/WASH/DRYER/BOTH), Puffer, Laufbeginn |
 | `labels.csv` | Eich-Etiketten aus dem Postfach — **Nutzerdaten** |
+| `sms/` | seven.io-Konfig fuer Strombote (`SMS_GATEWAY_URL`, `SMS_GATEWAY_API_KEY`, `SMS_GATEWAY_TARGET_NUMBERS`), 600 — **Klartext-Geheimnis** |
 
 Neustart / Stilllegen:
 
@@ -144,6 +149,8 @@ keine Geheimnisse. `--local` laesst die Ablage weg.
 | Verbrauch zu niedrig (z. B. 0.29 statt 1.15 kWh) | `_account` rechnete mit 300 s pro Messpunkt, der Collector schrieb damals (13.–24.12.) alle 10 min; ausserdem fehlten die Proben bis zum erkannten Laufbeginn (inkl. erstem Heizstoss) (behoben 0.1.4) | Update auf 0.1.4 |
 | Pods ewig `ContainerCreating` | Job-Template zeigt noch auf ein geloeschtes Volume | Live-Objekt pruefen, Jobs neu erzeugen |
 | `exec format error` | amd64-Image auf arm64-Knoten | Multi-Arch-Build |
+| `SMS aus: Konfiguration fehlt in /var/lib/strombote/sms` | drei Dateien in `/var/lib/strombote/sms/` fehlen/unvollstaendig | `SMS_GATEWAY_URL`, `SMS_GATEWAY_API_KEY`, `SMS_GATEWAY_TARGET_NUMBERS` anlegen (Modus 600) |
+| `ModuleNotFoundError: No module named 'notify'` | Pod lief beim Rollout noch mit altem Image | Image 0.1.10+ / Rollout abwarten |
 | `FEHLER: THERMOSTATS ist leer` | Image ohne Default-Liste und keine `THERMOSTATS` in der Env | `THERMOSTATS` in der Container-Env setzen (kommagetrennt) |
 
 `private/watcher-enable.sh` macht die Reihenfolge nach einem Update:
@@ -193,7 +200,29 @@ Die SMS-Konfiguration liegt im State-PVC unter `/var/lib/strombote/sms/`
 das Service-Konto kann das Secret `fbsh-env` nicht patchen, deshalb PVC.
 Absender ist `Strombote` (max. 11 Zeichen); der Text wird auf 160 Zeichen
 ASCII gekuerzt (`notify.sms_text`). SMS-Fehler werden nur geloggt, die Mail
-bleibt der fuehrende Kanal. Modul: `watcher/notify.py`.
+bleibt der fuehrende Kanal. Modul: `watcher/notify.py` (im Image, importiert
+von `strombote.py`).
+
+Die drei Dateien in `/var/lib/strombote/sms/` sind Modus 600 (Verzeichnis 700)
+und entsprechen den Werten aus `private/secrets-fbsh-2026-12-24.yaml`
+(`SMS_GATEWAY_*`). Zum Aendern z. B.:
+
+```bash
+kubectl -n fbsh exec -i deploy/strombote -- sh -c 'cat > /var/lib/strombote/sms/SMS_GATEWAY_API_KEY' <<<'neuer-key'
+```
+
+Pruefen, ob Strombote die Konfiguration liest:
+
+```bash
+kubectl -n fbsh exec deploy/strombote -- python3 -c "import sys; sys.path.insert(0,'/app'); import notify; print(notify.load_config('/var/lib/strombote/sms',2))"
+```
+
+Im Log erscheint je Ereignis `SMS <Betreff> gesendet` bzw.
+`SMS fehlgeschlagen (<Betreff>): <Ursache>`. Der Versand kostet 0,075 €/SMS
+(seven.io, Stand 24.12.2026); Sender-/Zielnummern stehen in
+`SMS_GATEWAY_TARGET_NUMBERS` (2. Eintrag = Ziel, `SMS_TARGET_POSITION=2`).
+Fuer Muellwache/Frostwache/Lueftungswache ist noch kein SMS-Versand
+eingerichtet (nur E-Mail).
 
 ## 6. Cutover (geschichtlich)
 
