@@ -117,7 +117,7 @@ FRITZ_PASSWORD=change-me
 | `FRITZ_CA_FILE` | PEM of the box certificate | — |
 | `INFLUX_URL` | InfluxDB 2.x base URL | — |
 | `INFLUX_ORG` | organisation | — |
-| `INFLUX_BUCKET` | target bucket for temperature and battery | — |
+| `INFLUX_BUCKET` | target bucket for temperature, battery, power, energy and voltage | — |
 | `INFLUX_BUCKET_CONSUMPTION` | optional second bucket for power | — |
 | `INFLUX_TOKEN` | write token | — |
 | `INFLUX_INSECURE` | `1` to skip TLS verification | off |
@@ -129,15 +129,16 @@ comments work. `FBSH_ENV_FILE` points to a different file.
 
 `collect` reads every device and writes one point per device to an InfluxDB 2.x
 bucket — thermostats with `temp` and `battery`, metered sockets with `power`,
-sockets that also sense temperature with both. Groups are skipped: they are
+`energy_wh`, `volts`, `state` and `present`, sockets that also sense
+temperature with all of it. Groups are skipped: they are
 aggregates of their members.
 
 ```console
 $ python fbsh.py collect --dry-run
 Esszimmer01 temp=20.0,battery=80.0 1793453389773733213
 Kueche01 temp=20.5,battery=79.0 1793453389773733213
-winter-arbeitszimmer temp=21.0,power=1.0 1793453389773733213
-wintergarten01 power=4.0 1793453389773733213
+winter-arbeitszimmer temp=21.0,power=1.0,energy_wh=577786.0,volts=232.299,state=1,present=1 1793453389773733213
+wintergarten01 power=4.0,energy_wh=2886.0,volts=231.023,state=1,present=1 1793453389773733213
 # 17 lines, nothing written
 ```
 
@@ -145,8 +146,8 @@ wintergarten01 power=4.0 1793453389773733213
 - with `INFLUX_BUCKET_CONSUMPTION` set, a second write goes to that bucket with
   `consumption=<watts>` on every metered socket — both writes come from the same
   read, so the values always belong together
-- `temp` in °C, `power` in W, `battery` in percent — always floats, because a
-  series' field type is immutable in InfluxDB
+- `temp` in °C, `power` in W, `energy_wh` in Wh, `volts` in V, `battery` in
+  percent — always floats, because a series' field type is immutable in InfluxDB
 - one point per device per run, timestamp in nanoseconds
 - all lines go in a single `POST /api/v2/write` request, so a run is all or nothing
 

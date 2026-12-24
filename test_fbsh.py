@@ -406,6 +406,8 @@ class CollectTest(unittest.TestCase):
         plug = by_name["plug"]
         self.assertIn("temp=28.5", plug)
         self.assertIn("power=12.345", plug)
+        self.assertIn("energy_wh=707.0", plug)
+        self.assertIn("volts=230.252", plug)
         self.assertRegex(plug, r" \d{19}$", "timestamp in nanoseconds")
 
         thermostat = by_name["thermostat"]

@@ -399,6 +399,10 @@ def influx_lines(devices: list[dict], timestamp_ns: int) -> list[str]:
         meter = device.get("power") or {}
         if meter.get("watts") is not None:
             fields.append(f"power={repr(float(meter['watts']))}")
+        if meter.get("energy_wh") is not None:
+            fields.append(f"energy_wh={repr(float(meter['energy_wh']))}")
+        if meter.get("volts") is not None:
+            fields.append(f"volts={repr(float(meter['volts']))}")
         battery = device.get("battery")
         if battery is None:
             battery = thermostat.get("battery")

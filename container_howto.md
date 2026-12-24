@@ -249,7 +249,7 @@ from(bucket: "smarthome")
 
 What to look for:
 
-- `temp` as **double**, `battery` as double, `power` on sockets
+- `temp` as **double**, `battery` as double, `power`/`energy_wh`/`volts` on sockets
 - **one** point per run, not two
 - timestamps within the last ten minutes
 
