@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attribution as at  # noqa: E402
+import notify  # noqa: E402
 
 LOCAL = ZoneInfo("Europe/Berlin")
 ISO = "%Y-%m-%dT%H:%M:%SZ"
@@ -229,6 +230,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Strombote - Verbrauchswaechter")
     ap.add_argument("--config", default="/etc/strombote/env")
     ap.add_argument("--smtp-env", default="/etc/strombote/smtp.env")
+    ap.add_argument("--sms-dir", default="/etc/strombote/sms")
     ap.add_argument("--state", default="/var/lib/strombote/state.json")
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
@@ -256,19 +258,45 @@ def main(argv=None):
                 % (args.smtp_env, ", ".join(missing)))
             return 2
 
+    try:
+        sms_pos = int(os.environ.get("SMS_TARGET_POSITION", "2"))
+    except ValueError:
+        sms_pos = 2
+    sms = notify.load_config(args.sms_dir, sms_pos)
+    if sms is None:
+        log("SMS aus: Konfiguration fehlt in %s" % args.sms_dir)
+
+    def sms_for(subject, body):
+        if not sms:
+            return
+        text = notify.sms_text(subject, body)
+        if args.dry_run:
+            log("DRY-RUN SMS an %s: %s" % (sms["to"], text))
+            return
+        try:
+            notify.send_sms(sms["url"], sms["api_key"], sms["to"], text,
+                            from_="Strombote")
+            log("SMS %s gesendet" % subject)
+        except Exception as exc:
+            log("SMS fehlgeschlagen (%s): %s" % (subject, exc))
+
     def mailer(subject, body):
         if args.dry_run:
             log("DRY-RUN %r\n%s" % (subject, body))
+            sms_for(subject, body)
             return True
         msg = build_mail(cfg, subject, body)
+        ok = False
         for attempt in range(3):
             try:
                 send_smtp(cfg, msg)
-                return True
+                ok = True
+                break
             except Exception as exc:
                 log("SMTP-Versuch %d fehlgeschlagen: %s" % (attempt + 1, exc))
                 time.sleep(2 * (attempt + 1))
-        return False
+        sms_for(subject, body)
+        return ok
 
     state = load_state(args.state)
     att = at.Attribution(cfg, state, mailer)

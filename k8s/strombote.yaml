@@ -52,18 +52,23 @@ spec:
         fsGroup: 10001
       containers:
         - name: strombote
-          image: inkassodeppen/watcher:0.1.9
+          image: inkassodeppen/watcher:0.1.10
           args:
             - /app/strombote.py
             - --config
             - /etc/strombote/env
             - --smtp-env
             - /etc/strombote/smtp.env
+            - --sms-dir
+            - /var/lib/strombote/sms
             - --state
             - /var/lib/strombote/state.json
           env:
             - name: TZ
               value: Europe/Berlin
+            # Zweite Nummer aus SMS_GATEWAY_TARGET_NUMBERS (PVC /var/lib/strombote/sms).
+            - name: SMS_TARGET_POSITION
+              value: "2"
           volumeMounts:
             - name: state
               mountPath: /var/lib/strombote
@@ -119,7 +124,7 @@ spec:
             fsGroup: 10001
           containers:
             - name: labels
-              image: inkassodeppen/watcher:0.1.9
+              image: inkassodeppen/watcher:0.1.10
               args:
                 - /app/labelctl.py
                 - --labels

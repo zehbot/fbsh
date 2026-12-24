@@ -34,7 +34,7 @@ spec:
             fsGroup: 10001
           containers:
             - name: muellwache
-              image: inkassodeppen/watcher:0.1.9
+              image: inkassodeppen/watcher:0.1.10
               args:
                 - /app/muellwache.py
                 - --config

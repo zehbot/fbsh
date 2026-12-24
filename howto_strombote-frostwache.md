@@ -1,6 +1,6 @@
 # Strombote, Frostwache und Lueftungswache im k3s
 
-Stand: 24.12.2026 — Image `inkassodeppen/watcher:0.1.9`, Namespace `fbsh`.
+Stand: 24.12.2026 — Image `inkassodeppen/watcher:0.1.10`, Namespace `fbsh`.
 
 Die Dienste laufen als Workloads im Cluster und holen ihre Daten **direkt**
 aus der InfluxDB (Read-Token). Der Umzug von cbot15 ist abgeschlossen, die
@@ -182,6 +182,18 @@ Die Thermostatliste steht als `DEFAULT_THERMOSTATS` in
 Pro Sturz gibt es eine Mail; zurueckgesetzt wird erst bei 1 °C Huellkurve
 (`DROP_C - 1,0`). Veraltete Daten (`STALE_AFTER_MIN=25`) oder fehlende Daten
 alarmieren nicht.
+
+### SMS-Benachrichtigung (Strombote)
+
+Zusaetzlich zur Mail schickt Strombote bei jeder Waschmaschinen-/Trockner-Meldung
+eine kurze SMS ueber seven.io (`gateway.seven.io/api/sms`) an die **zweite**
+Nummer aus `SMS_GATEWAY_TARGET_NUMBERS` (`SMS_TARGET_POSITION=2` im Manifest).
+Die SMS-Konfiguration liegt im State-PVC unter `/var/lib/strombote/sms/`
+(`SMS_GATEWAY_URL`, `SMS_GATEWAY_API_KEY`, `SMS_GATEWAY_TARGET_NUMBERS`);
+das Service-Konto kann das Secret `fbsh-env` nicht patchen, deshalb PVC.
+Absender ist `Strombote` (max. 11 Zeichen); der Text wird auf 160 Zeichen
+ASCII gekuerzt (`notify.sms_text`). SMS-Fehler werden nur geloggt, die Mail
+bleibt der fuehrende Kanal. Modul: `watcher/notify.py`.
 
 ## 6. Cutover (geschichtlich)
 
