@@ -19,8 +19,9 @@ ISO = "%Y-%m-%dT%H:%M:%SZ"
 
 # Dauer eines Messpunkts (s), falls sie nicht aus dem Zeitstempel-Abstand kommt
 # (erster Punkt eines Laufs, oder der Collector war lange weg). Der
-# fbsh-Collector schreibt alle 10 Minuten; bis 12.12.2026 waren es 5.
-SAMPLE_SECONDS_DEFAULT = 600.0
+# fbsh-Collector schreibt seit 24.12.2026 wieder alle 5 Minuten
+# (13.12.-24.12.2026: 10 Minuten).
+SAMPLE_SECONDS_DEFAULT = 300.0
 MAX_SAMPLE_GAP = 1800.0
 
 
@@ -271,9 +272,9 @@ class Attribution:
     def _sample_seconds(self, prev_key, ts):
         """Dauer (s), fuer die der aktuelle Messwert steht - Abstand der Zeitstempel.
 
-        Nicht fest 300 s: der fbsh-Collector schreibt seit 13.12.2026 alle
-        10 Minuten (vorher 5). Bei einem grossen Loch (> MAX_SAMPLE_GAP) oder
-        beim ersten Punkt gilt der Standardwert.
+        Nicht fest 300 s: der fbsh-Collector schreibt seit 24.12.2026
+        wieder alle 5 Minuten (13.12.-24.12.: 10). Bei einem grossen Loch
+        (> MAX_SAMPLE_GAP) oder beim ersten Punkt gilt der Standardwert.
         """
         if prev_key:
             try:

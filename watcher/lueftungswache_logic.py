@@ -3,7 +3,7 @@
 
 Faellt die Temperatur an einem Thermostat innerhalb von 15 Minuten um mehr
 als 5 Grad, steckt fast immer ein offenes Fenster dahinter. Die Wache liest
-die Messreihen aus der InfluxDB (der Collector schreibt alle 10 Minuten)
+die Messreihen aus der InfluxDB (der Collector schreibt alle 5 Minuten)
 und schickt einmal pro Sturz eine Mail.
 """
 from datetime import datetime, timedelta, timezone
@@ -40,7 +40,7 @@ def analyze(samples, now, drop_c=5.0, window=timedelta(minutes=15),
     samples: Liste (datetime, celsius).
     Bezugspunkt ist der hoechste Wert im Fenster von `window` vor dem
     JUENGSTEN Messpunkt - nicht vor "jetzt". Der Collector schreibt nur
-    alle 10 Minuten; mit "jetzt" wuerde ein Sturz je nach Abfragetakt mal
+    alle 5 Minuten; mit "jetzt" wuerde ein Sturz je nach Abfragetakt mal
     erkannt und mal uebersehen.
     Rueckgabe: dict(level, current, reference, delta, elapsed, data_age)
     level: OK, ALERT, STALE oder NODATA.

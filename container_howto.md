@@ -5,7 +5,7 @@ top of `python:3.12-slim`. This document covers everything around that image:
 building and publishing it, choosing a registry, running it on a Raspberry Pi,
 scheduling it as a Kubernetes CronJob, and keeping it running.
 
-In the cluster it runs as a **CronJob**: every ten minutes a pod starts, reads
+In the cluster it runs as a **CronJob**: every five minutes a pod starts, reads
 all devices from the FRITZ!Box, writes one point per device to InfluxDB and
 exits — no long running process, no state, no persistent volume.
 
@@ -26,7 +26,7 @@ with `docker run` on a laptop, under Docker Compose, or on any other orchestrato
 |---|---|---|
 | Namespace | `fbsh` | isolation |
 | Secret | `fbsh-env` | `FRITZ_*` and `INFLUX_*` values as environment variables |
-| CronJob | `fbsh-collect` | schedule `*/10 * * * *`, one pod per run |
+| CronJob | `fbsh-collect` | schedule `*/5 * * * *`, one pod per run |
 
 Properties of the pod:
 
@@ -190,7 +190,7 @@ sed -i 's|image: inkassodeppen/fbsh:0.1.0|image: registry.example.org/fbsh:0.1.0
 ```bash
 kubectl -n fbsh get cronjob fbsh-collect
 # NAME           SCHEDULE      SUSPEND   ACTIVE   LAST SCHEDULE   AGE
-# fbsh-collect   */10 * * * *  False     0        <none>          5s
+# fbsh-collect   */5 * * * *  False     0        <none>          5s
 ```
 
 ---
@@ -251,7 +251,7 @@ What to look for:
 
 - `temp` as **double**, `battery` as double, `power`/`energy_wh`/`volts` on sockets
 - **one** point per run, not two
-- timestamps within the last ten minutes
+- timestamps within the last five minutes
 
 A quick CLI check without the UI:
 
@@ -316,8 +316,10 @@ kubectl -n fbsh patch cronjob fbsh-collect --type merge \
   -p '{"spec":{"schedule":"*/5 * * * *"}}'
 ```
 
-Keep it at 10 minutes unless you need resolution: the FRITZ!Box updates its
-sensor values roughly every two minutes anyway, and every run is a login.
+The default is 5 minutes. One minute is only worth it for power (short
+switching spikes): the FRITZ!Box updates its sensor values roughly every two
+minutes anyway, and every run is a login. Ten minutes halves the points if
+storage matters.
 
 ### Pause without deleting
 

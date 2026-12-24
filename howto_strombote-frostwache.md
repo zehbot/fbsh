@@ -173,7 +173,7 @@ Meldet per Mail, wenn die Temperatur an einem Thermostat **um mehr als
 typische Hinweis auf ein offenes Fenster („Lueftung"). Gelesen wird der
 Temperatur-Bucket (Feld `temp`), Poll alle `POLL_SECONDS=300` (3 Zyklen =
 15 min). Bezugspunkt ist der hoechste Wert im Fenster vor dem juengsten
-Messpunkt, nicht vor „jetzt" — der Collector schreibt nur alle 10 Minuten,
+Messpunkt, nicht vor „jetzt" — der Collector schreibt alle 5 Minuten,
 sonst wuerde ein Sturz je nach Abfragetakt mal erkannt und mal uebersehen.
 Die Thermostatliste steht als `DEFAULT_THERMOSTATS` in
 `watcher/lueftungswache.py` und laesst sich per `THERMOSTATS` ueberschreiben.
