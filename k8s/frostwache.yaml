@@ -49,7 +49,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: frostwache
-          image: inkassodeppen/watcher:0.1.8
+          image: inkassodeppen/watcher:0.1.9
           args:
             - /app/frostwache.py
             - --config
@@ -83,7 +83,7 @@ spec:
         # keine Deployments/Secrets/PVCs anlegen darf. Teilt sich die
         # frostwache-env/-smtp und das State-Volume (eigene Datei).
         - name: lueftungswache
-          image: inkassodeppen/watcher:0.1.8
+          image: inkassodeppen/watcher:0.1.9
           args:
             - /app/lueftungswache.py
             - --config

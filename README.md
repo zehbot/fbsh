@@ -197,6 +197,7 @@ Three artefacts, all optional:
 | `backup/` — nightly InfluxDB snapshot to two targets | [howto_influx-bkup.md](howto_influx-bkup.md) |
 | `k8s/sftp-portal.yaml` — web portal to browse/search/download the SFTP backups | [howto_sftp-portal.md](howto_sftp-portal.md) |
 | `k8s/strombote.yaml`, `k8s/frostwache.yaml` — Verbrauchs- und Frostwache, Image `watcher` | [howto_strombote-frostwache.md](howto_strombote-frostwache.md) |
+| `k8s/muellwache.yaml` — Müllabfuhr-Erinnerung, Image `watcher` | [howto_muellwache.md](howto_muellwache.md) |
 
 ```bash
 docker run --rm --env-file private/.env inkassodeppen/fbsh:0.1.4 status

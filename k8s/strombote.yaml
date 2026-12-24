@@ -52,7 +52,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: strombote
-          image: inkassodeppen/watcher:0.1.8
+          image: inkassodeppen/watcher:0.1.9
           args:
             - /app/strombote.py
             - --config
@@ -119,7 +119,7 @@ spec:
             fsGroup: 10001
           containers:
             - name: labels
-              image: inkassodeppen/watcher:0.1.8
+              image: inkassodeppen/watcher:0.1.9
               args:
                 - /app/labelctl.py
                 - --labels

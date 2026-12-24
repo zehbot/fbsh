@@ -1,0 +1,70 @@
+# /home/cbot/fbsh/k8s/muellwache.yaml
+#
+# Muellwache: erinnert per Mail an Müllabfuhrtermine (RESO-Abfallkalender).
+# Doku: howto_muellwache.md
+#
+# Keine echten Werte hier (Projektregel). Secrets sind geteilt:
+#   frostwache-env   -> MAIL_TO (und INFLUX, das hier nicht gebraucht wird)
+#   frostwache-smtp  -> SMTP-Zugang
+# Ort/Ortsteil stehen als Default in muellwache.py, ueberschreibbar per
+# MUELL_ORT / MUELL_OT in der Container-Env.
+#
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: muellwache
+  namespace: fbsh
+spec:
+  schedule: "0 18 * * *"
+  timeZone: Europe/Berlin
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 120
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+          containers:
+            - name: muellwache
+              image: inkassodeppen/watcher:0.1.9
+              args:
+                - /app/muellwache.py
+                - --config
+                - /etc/muellwache/env
+                - --smtp
+                - /etc/muellwache/smtp.env
+              env:
+                - name: TZ
+                  value: Europe/Berlin
+              volumeMounts:
+                - name: env
+                  mountPath: /etc/muellwache/env
+                  subPath: env
+                  readOnly: true
+                - name: smtp
+                  mountPath: /etc/muellwache/smtp.env
+                  subPath: smtp.env
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 5m
+                  memory: 32Mi
+                limits:
+                  memory: 96Mi
+          volumes:
+            - name: env
+              secret:
+                secretName: frostwache-env
+                defaultMode: 0400
+            - name: smtp
+              secret:
+                secretName: frostwache-smtp
+                defaultMode: 0400

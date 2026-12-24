@@ -1,6 +1,6 @@
 # Strombote, Frostwache und Lueftungswache im k3s
 
-Stand: 24.12.2026 — Image `inkassodeppen/watcher:0.1.8`, Namespace `fbsh`.
+Stand: 24.12.2026 — Image `inkassodeppen/watcher:0.1.9`, Namespace `fbsh`.
 
 Die Dienste laufen als Workloads im Cluster und holen ihre Daten **direkt**
 aus der InfluxDB (Read-Token). Der Umzug von cbot15 ist abgeschlossen, die
@@ -16,13 +16,15 @@ alten systemd-Units sind gestoppt.
 | `cronjob/strombote-labels` | CronJob, `:17` stuendlich | Etiketten aus dem Postfach |
 | `deploy/frostwache` | Deployment, 1 Replica | Stillstandswache Kuehl-/Gefrierteil |
 | Container `lueftungswache` | Sidecar im Pod `frostwache` | Temperaturstuerze an den Thermostaten, Poll alle 5 min |
+| `cronjob/muellwache` | CronJob, `0 18 * * *` Europe/Berlin | Müllabfuhr-Erinnerung (siehe `howto_muellwache.md`) |
 | `pvc/strombote-state` | ReadWriteMany, 1 Gi | `state.json`, `labels.csv` |
 | `pvc/frostwache-state` | ReadWriteOnce, 1 Gi | `state.json`, `lueftungswache-state.json` |
 
-Ein **Image**, vier Aufrufe: `/app/strombote.py`, `/app/frostwache.py`,
-`/app/lueftungswache.py`, `/app/labelctl.py`. `frostwache.py` und
-`lueftungswache.py` importieren `strombote.py`, `labelctl.py` braucht drei
-weitere Module — vier Images waeren viermal derselbe Code.
+Ein **Image**, fuenf Aufrufe: `/app/strombote.py`, `/app/frostwache.py`,
+`/app/lueftungswache.py`, `/app/muellwache.py`, `/app/labelctl.py`.
+`frostwache.py`, `lueftungswache.py` und `muellwache.py` importieren
+`strombote.py`, `labelctl.py` braucht drei weitere Module — fuenf Images
+waeren fuenfmal derselbe Code.
 
 **Lueftungswache als Sidecar:** `lueftungswache` laeuft als zweiter Container
 im `frostwache`-Pod. Grund: das Service-Konto darf Deployments, Secrets und
