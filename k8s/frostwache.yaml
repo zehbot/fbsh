@@ -49,7 +49,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: frostwache
-          image: inkassodeppen/watcher:0.1.5
+          image: inkassodeppen/watcher:0.1.7
           args:
             - /app/frostwache.py
             - --config
@@ -70,6 +70,44 @@ spec:
               readOnly: true
             - name: smtp
               mountPath: /etc/frostwache/smtp.env
+              subPath: smtp.env
+              readOnly: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              memory: 192Mi
+        # Lueftungswache: meldet Temperaturstuerze an den Thermostaten.
+        # Laeuft im selben Pod wie die Frostwache, weil das Service-Konto
+        # keine Deployments/Secrets/PVCs anlegen darf. Teilt sich die
+        # frostwache-env/-smtp und das State-Volume (eigene Datei).
+        - name: lueftungswache
+          image: inkassodeppen/watcher:0.1.7
+          args:
+            - /app/lueftungswache.py
+            - --config
+            - /etc/lueftungswache/env
+            - --smtp
+            - /etc/lueftungswache/smtp.env
+            - --state
+            - /var/lib/frostwache/lueftungswache-state.json
+          env:
+            - name: TZ
+              value: Europe/Berlin
+            # Temperatur-Bucket; die geteilte frostwache-env zeigt sonst
+            # auf den Verbrauchs-Bucket.
+            - name: INFLUX_BUCKET
+              value: hase10bucket02
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/frostwache
+            - name: env
+              mountPath: /etc/lueftungswache/env
+              subPath: env
+              readOnly: true
+            - name: smtp
+              mountPath: /etc/lueftungswache/smtp.env
               subPath: smtp.env
               readOnly: true
           resources:

@@ -1,8 +1,8 @@
-# Strombote und Frostwache im k3s
+# Strombote, Frostwache und Lueftungswache im k3s
 
-Stand: 20.12.2026 — Image `inkassodeppen/watcher:0.1.4`, Namespace `fbsh`.
+Stand: 24.12.2026 — Image `inkassodeppen/watcher:0.1.7`, Namespace `fbsh`.
 
-Beide Dienste laufen als Workloads im Cluster und holen ihre Daten **direkt**
+Die Dienste laufen als Workloads im Cluster und holen ihre Daten **direkt**
 aus der InfluxDB (Read-Token). Der Umzug von cbot15 ist abgeschlossen, die
 alten systemd-Units sind gestoppt.
 
@@ -15,12 +15,22 @@ alten systemd-Units sind gestoppt.
 | `deploy/strombote` | Deployment, 1 Replica | Verbrauchswaechter, Poll alle 60 s |
 | `cronjob/strombote-labels` | CronJob, `:17` stuendlich | Etiketten aus dem Postfach |
 | `deploy/frostwache` | Deployment, 1 Replica | Stillstandswache Kuehl-/Gefrierteil |
+| Container `lueftungswache` | Sidecar im Pod `frostwache` | Temperaturstuerze an den Thermostaten, Poll alle 5 min |
 | `pvc/strombote-state` | ReadWriteMany, 1 Gi | `state.json`, `labels.csv` |
-| `pvc/frostwache-state` | ReadWriteOnce, 1 Gi | `state.json` |
+| `pvc/frostwache-state` | ReadWriteOnce, 1 Gi | `state.json`, `lueftungswache-state.json` |
 
-Ein **Image**, drei Aufrufe: `/app/strombote.py`, `/app/frostwache.py`,
-`/app/labelctl.py`. `frostwache.py` importiert `strombote.py`, `labelctl.py`
-braucht drei weitere Module — drei Images waeren dreimal derselbe Code.
+Ein **Image**, vier Aufrufe: `/app/strombote.py`, `/app/frostwache.py`,
+`/app/lueftungswache.py`, `/app/labelctl.py`. `frostwache.py` und
+`lueftungswache.py` importieren `strombote.py`, `labelctl.py` braucht drei
+weitere Module — vier Images waeren viermal derselbe Code.
+
+**Lueftungswache als Sidecar:** `lueftungswache` laeuft als zweiter Container
+im `frostwache`-Pod. Grund: das Service-Konto darf Deployments, Secrets und
+PVCs nur lesen/patchen, nicht anlegen. Der Sidecar nutzt deshalb dieselbe
+Environment (`frostwache-env`, `frostwache-smtp`) und dasselbe State-Volume
+mit eigener Datei `lueftungswache-state.json`; den Temperatur-Bucket setzt
+`INFLUX_BUCKET` in der Container-Env (die geteilte `frostwache-env` zeigt
+sonst auf den Verbrauchs-Bucket). `kubectl logs` braucht `-c lueftungswache`.
 
 Secrets: `strombote-env`, `strombote-smtp`, `strombote-labels`,
 `frostwache-env`, `frostwache-smtp`. Angelegt von
@@ -68,6 +78,7 @@ Tagesbericht um 8 Uhr UTC.
 kubectl -n fbsh get pods -l 'app in (strombote,frostwache)' -o wide
 kubectl -n fbsh logs deploy/strombote --tail=50
 kubectl -n fbsh logs deploy/frostwache --tail=50
+kubectl -n fbsh logs deploy/frostwache -c lueftungswache --tail=50
 kubectl -n fbsh exec deploy/strombote -- cat /var/lib/strombote/state.json
 ```
 
@@ -131,6 +142,7 @@ keine Geheimnisse. `--local` laesst die Ablage weg.
 | Verbrauch zu niedrig (z. B. 0.29 statt 1.15 kWh) | `_account` rechnete mit 300 s pro Messpunkt, der Collector schreibt seit 13.12. alle 10 min; ausserdem fehlten die Proben bis zum erkannten Laufbeginn (inkl. erstem Heizstoss) (behoben 0.1.4) | Update auf 0.1.4 |
 | Pods ewig `ContainerCreating` | Job-Template zeigt noch auf ein geloeschtes Volume | Live-Objekt pruefen, Jobs neu erzeugen |
 | `exec format error` | amd64-Image auf arm64-Knoten | Multi-Arch-Build |
+| `FEHLER: THERMOSTATS ist leer` | Image ohne Default-Liste und keine `THERMOSTATS` in der Env | `THERMOSTATS` in der Container-Env setzen (kommagetrennt) |
 
 `private/watcher-enable.sh` macht die Reihenfolge nach einem Update:
 Image pruefen, hochskalieren, `state.json` entfernen, neu starten.
@@ -153,6 +165,21 @@ Beispiel 14.12.2026: Waschmaschine 09:30–11:30 (2221 W Stoss), Trockner
 lief nach dem Fix durch.
 
 ---
+
+### Lueftungswache
+
+Meldet per Mail, wenn die Temperatur an einem Thermostat **um mehr als
+`DROP_C=5,0 °C` innerhalb von `WINDOW_MIN=15` Minuten** faellt — der
+typische Hinweis auf ein offenes Fenster („Lueftung"). Gelesen wird der
+Temperatur-Bucket (Feld `temp`), Poll alle `POLL_SECONDS=300` (3 Zyklen =
+15 min). Bezugspunkt ist der hoechste Wert im Fenster vor dem juengsten
+Messpunkt, nicht vor „jetzt" — der Collector schreibt nur alle 10 Minuten,
+sonst wuerde ein Sturz je nach Abfragetakt mal erkannt und mal uebersehen.
+Die Thermostatliste steht als `DEFAULT_THERMOSTATS` in
+`watcher/lueftungswache.py` und laesst sich per `THERMOSTATS` ueberschreiben.
+Pro Sturz gibt es eine Mail; zurueckgesetzt wird erst bei 1 °C Huellkurve
+(`DROP_C - 1,0`). Veraltete Daten (`STALE_AFTER_MIN=25`) oder fehlende Daten
+alarmieren nicht.
 
 ## 6. Cutover (geschichtlich)
 
