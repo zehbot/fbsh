@@ -4,7 +4,7 @@ Eine Seite ohne Anmeldung, die alle erreichbaren HTTP(S)-Dienste im Netz
 `192.168.181.0/24` auflistet. Sie laeuft als Pod im k3s (Namespace `fbsh`);
 davor steht der Apache auf dem Pi.
 
-Stand: 19.12.2026 — Image `inkassodeppen/home:0.1.0`.
+Stand: 27.12.2026 — Image `inkassodeppen/home:0.1.6`.
 
 ## Warum der Umweg ueber den Pi
 
@@ -55,8 +55,9 @@ erkennt der Scanner, ob er die restlichen Ports noch probieren muss.
 
 | Datei | Inhalt |
 | --- | --- |
-| `home/app.py` | Webserver + Scanner, nur stdlib |
-| `home/test_app.py` | 12 Tests (ohne Netz) |
+| `home/app.py` | Webserver + Scanner + /backofen, nur stdlib |
+| `home/miele.py` | Miele-Cloud-Client (OAuth-Refresh, /devices, Zustand) |
+| `home/test_app.py`, `home/test_miele.py` | Tests (ohne Netz) |
 | `Dockerfile.home` | Image fuer den Pod |
 | `k8s/home.yaml` | Deployment + Service (NodePort 30081) |
 | `howto_home.md` | diese Datei |
@@ -213,6 +214,39 @@ noetig).
 - **Gastnetz only:** Stream und Standbild laufen komplett im Gastnetz/Pi; eine
   Internetverbindung der Kamera ist dafuer nicht noetig. Der FTP-Upload der
   Kamera auf cbot15 (192.168.181.15) bleibt lokal.
+
+## Backofen (Miele, seit 27.12.2026)
+
+Seite `https://home.hase10.de/backofen` (nur Heimnetz) und JSON unter
+`/api/backofen.json`. Angezeigt werden Status, Programm, Phase, Restzeit,
+verstrichene Zeit, Temperatur (Ist/Ziel), Kerntemperatur, Tuer, Hinweis und
+"zuletzt aktualisiert"; Auto-Refresh alle 15 s.
+
+- **Datenweg:** Miele Cloud API v1 (`https://api.mcs3.miele.com/v1/devices`),
+  Hintergrund-Thread im Home-Pod pollt alle `MIELE_POLL_SECONDS=60` s und
+  cached den Zustand. Aus den Geraeten wird der Backofen
+  (`ident.type.value_localized == "Oven"`, hier `HotRabbit`, H7660BP,
+  Device-ID `000137681537`) gewaehlt; der Kuehlschrank im Konto wird ignoriert.
+- **OAuth:** Die Developer-Credentials in `private/miele-credentials.yaml`
+  gehoeren zum **Legacy-Provider** (`api.mcs3.miele.com/thirdparty/*`); der
+  neue Provider (`auth.domestic.miele-iot.com`) antwortet mit "Client not
+  found". Der Legacy-Provider wird laut Miele 2026 abgeschaltet — dann muss
+  eine neue Developer-App angelegt und der Token-Flow umgestellt werden.
+- **Tokens/Config:** `miele.json` liegt im State-PVC unter
+  `miele/miele.json` (Client-ID/Secret, access/refresh_token, expires_at,
+  device_id; Modus 600), weil das Service-Konto keine Secrets anlegen darf.
+  Der Home-Pod mountet das PVC als `/var/lib/miele` (subPath `miele`).
+  `home/miele.py` erneuert den Access-Token beim Refresh automatisch
+  (Legacy-Refresh liefert neue Tokens) und schreibt `miele.json` zurueck.
+- **Konfiguration der Seite:** `k8s/home.yaml` mit `MIELE_STATE` und
+  `MIELE_POLL_SECONDS=60`; Mount `strombote-state` subPath `miele`.
+
+Pruefen:
+
+```bash
+kubectl -n fbsh exec deploy/home -- python3 -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8080/api/backofen.json').read().decode())"
+ssh root@192.168.181.13 'curl -sk --resolve home.hase10.de:443:192.168.179.5 https://home.hase10.de/api/backofen.json'
+```
 
 ## DNS
 

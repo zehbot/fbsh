@@ -8,7 +8,9 @@
 # Pi (Apache, 192.168.179.5:3128; siehe howto_home.md, Abschnitt Pi).
 # Vorne dran steht der Apache-vhost home.hase10.de auf dem Pi (030-home).
 #
-# Keine Secrets, keine Persistenz: der Scan liegt nur im Speicher.
+# Der Scan liegt nur im Speicher. Der Miele-Backofen-Zustand kommt aus
+# einem PVC-Unterordner (miele/miele.json: Client-ID/Secret + OAuth-Tokens),
+# weil das Service-Konto keine Secrets anlegen darf.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -33,7 +35,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: home
-          image: inkassodeppen/home:0.1.4
+          image: inkassodeppen/home:0.1.6
           ports:
             - name: http
               containerPort: 8080
@@ -52,6 +54,14 @@ spec:
               value: "12"
             - name: PROXY_TIMEOUT
               value: "5"
+            - name: MIELE_STATE
+              value: "/var/lib/miele/miele.json"
+            - name: MIELE_POLL_SECONDS
+              value: "60"
+          volumeMounts:
+            - name: miele
+              mountPath: /var/lib/miele
+              subPath: miele
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -74,6 +84,10 @@ spec:
               memory: 48Mi
             limits:
               memory: 128Mi
+      volumes:
+        - name: miele
+          persistentVolumeClaim:
+            claimName: strombote-state
 ---
 apiVersion: v1
 kind: Service

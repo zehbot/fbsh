@@ -26,6 +26,11 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import miele  # noqa: E402
+
 TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 # Namen, unter denen ein Dienst auf dem Pi per Reverse-Proxy erreichbar ist:
 # (Host, Port) -> URL. Die <octet>.hase10.de-Vhosts stehen in 040-octet-hosts.conf;
@@ -196,6 +201,8 @@ def config_from_env(env=None):
         "timeout": float(env.get("PROXY_TIMEOUT", "5")),
         "listen_port": int(env.get("PORT", "8080")),
         "cam_url": env.get("CAM_URL", CAM_URL_DEFAULT),
+        "miele_state": env.get("MIELE_STATE", "/var/lib/miele/miele.json"),
+        "miele_interval": int(env.get("MIELE_POLL_SECONDS", "60")),
     }
 
 
@@ -219,6 +226,34 @@ class State:
                 "finished": self.finished,
                 "duration": self.duration,
             }
+
+
+class MieleState:
+    """Zuletzt von der Miele-Cloud geholter Backofen-Zustand."""
+
+    def __init__(self, path):
+        self.path = path
+        self.lock = threading.Lock()
+        self.payload = None
+
+    def refresh(self):
+        try:
+            out = miele.fetch_status(self.path)
+        except Exception as exc:                  # noqa: BLE001
+            out = {"available": False, "error": str(exc), "fetched_at": time.time()}
+        with self.lock:
+            self.payload = out
+
+    def snapshot(self):
+        with self.lock:
+            if self.payload is None:
+                return {"available": False, "error": "noch keine Daten", "fetched_at": None}
+            return dict(self.payload)
+
+    def loop(self, interval):
+        while True:
+            self.refresh()
+            time.sleep(max(5, interval))
 
 
 def scanner_loop(cfg, state):
@@ -289,6 +324,96 @@ CAM_PAGE = """<!doctype html>
 """
 
 
+BACKOFEN_PAGE = """<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backofen</title>
+<style>
+ body { font-family: system-ui, sans-serif; margin: 2rem; background: #f6f7f9; color: #1c1c1c; }
+ h1 { font-size: 1.4rem; }
+ a { color: #0b5cad; }
+ .card { background: #fff; border: 1px solid #d9dde3; border-radius: 8px; padding: 1.2rem 1.4rem; max-width: 34rem; }
+ .big { font-size: 1.6rem; font-weight: 600; margin: .2rem 0 .4rem; }
+ table { border-collapse: collapse; width: 100%; margin-top: 1rem; }
+ td { padding: .45rem .2rem; border-top: 1px solid #edf0f3; vertical-align: top; }
+ td:first-child { color: #666; width: 45%; }
+ .meta { color: #666; font-size: .85rem; margin-top: 1rem; }
+ .err { color: #b00020; }
+ .ok { color: #1b7f3b; }
+ .warn { color: #b06000; }
+</style>
+</head>
+<body>
+<p><a href="/">&larr; Startseite</a></p>
+<h1>Backofen</h1>
+<div class="card">
+ <div id="status" class="big">lade ...</div>
+ <div id="sub" class="meta"></div>
+ <table>
+  <tr><td>Programm</td><td id="program">&ndash;</td></tr>
+  <tr><td>Phase</td><td id="phase">&ndash;</td></tr>
+  <tr><td>Restzeit</td><td id="remaining">&ndash;</td></tr>
+  <tr><td>Verstrichen</td><td id="elapsed">&ndash;</td></tr>
+  <tr><td>Temperatur</td><td id="temp">&ndash;</td></tr>
+  <tr><td>Kerntemperatur</td><td id="core">&ndash;</td></tr>
+  <tr><td>T&uuml;r</td><td id="door">&ndash;</td></tr>
+  <tr><td>Hinweis</td><td id="notice">&ndash;</td></tr>
+ </table>
+ <div id="meta" class="meta"></div>
+</div>
+<script>
+(function () {
+  function set(id, text) { document.getElementById(id).textContent = text; }
+  function mins(m) {
+    if (m === null || m === undefined) return "\u2013";
+    if (m === 0) return "0 min";
+    return Math.floor(m / 60) + " h " + (m % 60) + " min";
+  }
+  function temp(v) {
+    if (v === null || v === undefined) return "\u2013";
+    return String(v).replace(".", ",") + " \u00b0C";
+  }
+  function render(d) {
+    var st = document.getElementById("status");
+    if (!d.available) {
+      st.textContent = "nicht verf\u00fcgbar";
+      st.className = "big err";
+      set("meta", (d.error || "keine Daten") + (d.fetched_at ? " \u00b7 " + new Date(d.fetched_at * 1000).toLocaleTimeString("de-DE") : ""));
+      return;
+    }
+    st.textContent = d.status_de || d.status || "Unbekannt";
+    st.className = "big " + (d.failure ? "err" : (d.status_de === "In Betrieb" ? "warn" : "ok"));
+    set("sub", (d.name || "") + (d.model ? " (" + d.model + ")" : ""));
+    set("program", d.program || "\u2013");
+    set("phase", d.program_phase || "\u2013");
+    set("remaining", mins(d.remaining_min));
+    set("elapsed", mins(d.elapsed_min));
+    set("temp", temp(d.temperature_c) + (d.target_temperature_c !== null && d.target_temperature_c !== undefined ? " (Ziel " + temp(d.target_temperature_c) + ")" : ""));
+    set("core", temp(d.core_temperature_c));
+    set("door", d.door_open ? "offen" : "geschlossen");
+    var n = [];
+    if (d.failure) n.push("St\u00f6rung");
+    if (d.notice) n.push("Hinweis aktiv");
+    set("notice", n.length ? n.join(", ") : "\u2013");
+    set("meta", "Zuletzt aktualisiert: " + new Date(d.fetched_at * 1000).toLocaleString("de-DE"));
+  }
+  function load() {
+    fetch("/api/backofen.json", {cache: "no-store"})
+      .then(function (r) { return r.json(); })
+      .then(render)
+      .catch(function () { render({available: false, error: "Verbindung zur Seite fehlgeschlagen"}); });
+  }
+  load();
+  setInterval(load, 15000);
+})();
+</script>
+</body>
+</html>
+"""
+
+
 def render_page(snap):
     rows = []
     for r in snap["results"]:
@@ -339,6 +464,7 @@ def render_page(snap):
 </head>
 <body>
 <h1>Dienste in 192.168.181.0/24</h1>
+<p><a href="/backofen">Backofen-Status</a></p>
 <div class="meta">""" + html.escape(status) + """</div>
 <h2>Webcam (192.168.181.8)</h2>
 <p class="cam"><img src="/cam.mjpg" alt="Webcam"><br>
@@ -355,6 +481,7 @@ def render_page(snap):
 class Handler(BaseHTTPRequestHandler):
     state = None
     cfg = None
+    miele_state = None
 
     def log_message(self, fmt, *args):
         sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
@@ -406,6 +533,13 @@ class Handler(BaseHTTPRequestHandler):
             self._serve_cam()
         elif path in ("/cam", "/cam.html"):
             self._send(200, CAM_PAGE)
+        elif path in ("/backofen", "/backofen/"):
+            self._send(200, BACKOFEN_PAGE)
+        elif path == "/api/backofen.json":
+            snap = (self.miele_state.snapshot() if self.miele_state
+                    else {"available": False, "error": "nicht gestartet"})
+            self._send(200, json.dumps(snap, ensure_ascii=False, indent=1),
+                       "application/json; charset=utf-8")
         elif path == "/rescan":
             self.state.wake.set()
             self._send(303, "", "text/plain; charset=utf-8",
@@ -424,9 +558,12 @@ def main(argv):
                           "results": res}, ensure_ascii=False, indent=1))
         return 0
     state = State()
+    mstate = MieleState(cfg["miele_state"])
     threading.Thread(target=scanner_loop, args=(cfg, state), daemon=True).start()
+    threading.Thread(target=mstate.loop, args=(cfg["miele_interval"],), daemon=True).start()
     Handler.state = state
     Handler.cfg = cfg
+    Handler.miele_state = mstate
     srv = ThreadingHTTPServer(("0.0.0.0", cfg["listen_port"]), Handler)
     print("home: http auf :%d, Proxy %s:%d, %d Hosts, %d Ports, alle %ds" % (
         cfg["listen_port"], cfg["proxy_host"], cfg["proxy_port"],
