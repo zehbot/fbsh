@@ -1,6 +1,6 @@
 # Müllwache im k3s
 
-Stand: 24.12.2026 — Image `inkassodeppen/watcher:0.1.10`, Namespace `fbsh`.
+Stand: 27.12.2026 — Image `inkassodeppen/watcher:0.1.11`, Namespace `fbsh`.
 
 Erinnert per Mail an die Müllabfuhrtermine (RESO-Abfallkalender,
 `reso-gmbh.abfallkalender.services`).

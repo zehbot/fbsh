@@ -77,8 +77,10 @@ def cycle(cfg, state_path, values, dry_run=False, log=print):
     if not devices:
         log("FEHLER: THERMOSTATS ist leer")
         return 0
-    drop_c = float(values.get("DROP_C", "5.0"))
+    drop_c = float(values.get("DROP_C", "3.0"))
     window = timedelta(minutes=int(values.get("WINDOW_MIN", "15")))
+    slow_drop_c = float(values.get("SLOW_DROP_C", "5.0"))
+    slow_window = timedelta(minutes=int(values.get("SLOW_WINDOW_MIN", "60")))
     stale = timedelta(minutes=int(values.get("STALE_AFTER_MIN", "25")))
     hours = int(values.get("LOOKBACK_HOURS", "2"))
     rows = fetch(cfg, devices, hours)
@@ -86,15 +88,17 @@ def cycle(cfg, state_path, values, dry_run=False, log=print):
 
     for dev in devices:
         samples = sorted(rows.get(dev.name, []))
-        info = lw.analyze(samples, now, drop_c, window, stale)
+        info = lw.analyze(samples, now, drop_c, window, stale,
+                          slow_drop_c=slow_drop_c, slow_window=slow_window)
         prev = state.get(dev.name, {})
         action = lw.decide(prev, info, drop_c)
-        log("%-20s %-5s temp=%s ref=%s delta=%s%s" % (
+        log("%-20s %-5s temp=%s ref=%s delta=%s%s%s" % (
             dev.name, info["level"],
             lw.fmt_c(info["current"]) if info["current"] is not None else "-",
             lw.fmt_c(info["reference"]) if info["reference"] is not None else "-",
             lw.fmt_c(info["delta"]),
-            " alter=%s" % lw.minutes(info["data_age"]) if info["data_age"] is not None else ""))
+            " alter=%s" % lw.minutes(info["data_age"]) if info["data_age"] is not None else "",
+            " rule=%s" % info["rule"] if info.get("rule") else ""))
         entry = state.setdefault(dev.name, {})
         if action == "raised":
             subject = lw.build_subject(dev, info)
@@ -138,7 +142,8 @@ def main(argv=None):
     # Prozess-Env schlaegt die Datei - der Pod teilt sich die frostwache-env,
     # braucht aber den Temperatur-Bucket statt des Verbrauchs-Buckets.
     for key in ("INFLUX_BUCKET", "THERMOSTATS", "POLL_SECONDS", "WINDOW_MIN",
-                "DROP_C", "STALE_AFTER_MIN", "LOOKBACK_HOURS"):
+                "DROP_C", "SLOW_DROP_C", "SLOW_WINDOW_MIN", "STALE_AFTER_MIN",
+                "LOOKBACK_HOURS"):
         if os.environ.get(key):
             values[key] = os.environ[key]
     smtp = sb.read_env_file(args.smtp)

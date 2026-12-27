@@ -1,6 +1,6 @@
 # Strombote, Frostwache, Lueftungswache und Muellwache im k3s
 
-Stand: 24.12.2026 — Image `inkassodeppen/watcher:0.1.10`, Namespace `fbsh`.
+Stand: 27.12.2026 — Image `inkassodeppen/watcher:0.1.11`, Namespace `fbsh`.
 
 Die Dienste laufen als Workloads im Cluster und holen ihre Daten **direkt**
 aus der InfluxDB (Read-Token). Der Umzug von cbot15 ist abgeschlossen, die
@@ -178,8 +178,10 @@ lief nach dem Fix durch.
 ### Lueftungswache
 
 Meldet per Mail, wenn die Temperatur an einem Thermostat **um mehr als
-`DROP_C=5,0 °C` innerhalb von `WINDOW_MIN=15` Minuten** faellt — der
-typische Hinweis auf ein offenes Fenster („Lueftung"). Gelesen wird der
+`DROP_C=3,0 °C` innerhalb von `WINDOW_MIN=15` Minuten** faellt **oder**
+**um mehr als `SLOW_DROP_C=5,0 °C` innerhalb von `SLOW_WINDOW_MIN=60`
+Minuten** (zwei Regeln: schneller Sturz plus langsam offen stehendes Fenster).
+Gelesen wird der
 Temperatur-Bucket (Feld `temp`), Poll alle `POLL_SECONDS=300` (3 Zyklen =
 15 min). Bezugspunkt ist der hoechste Wert im Fenster vor dem juengsten
 Messpunkt, nicht vor „jetzt" — der Collector schreibt alle 5 Minuten,
@@ -188,7 +190,9 @@ Die Thermostatliste steht als `DEFAULT_THERMOSTATS` in
 `watcher/lueftungswache.py` und laesst sich per `THERMOSTATS` ueberschreiben.
 Pro Sturz gibt es eine Mail; zurueckgesetzt wird erst bei 1 °C Huellkurve
 (`DROP_C - 1,0`). Veraltete Daten (`STALE_AFTER_MIN=25`) oder fehlende Daten
-alarmieren nicht.
+alarmieren nicht. Beispiel 27.12.2026: Schlafzimmer 18,5 °C (10:00) →
+13,0 °C (11:00) → 10,0 °C (11:45) — im 15-Min-Fenster max. 2,5 °C, aber
+> 5 °C in 60 Minuten, also `ALERT` ueber die Slow-Regel.
 
 ### SMS-Benachrichtigung (Strombote)
 

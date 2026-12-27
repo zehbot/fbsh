@@ -34,7 +34,8 @@ class Device:
 
 
 def analyze(samples, now, drop_c=5.0, window=timedelta(minutes=15),
-            stale_after=timedelta(minutes=25)):
+            stale_after=timedelta(minutes=25), slow_drop_c=None,
+            slow_window=None):
     """Temperatursturz eines Thermostats.
 
     samples: Liste (datetime, celsius).
@@ -42,31 +43,51 @@ def analyze(samples, now, drop_c=5.0, window=timedelta(minutes=15),
     JUENGSTEN Messpunkt - nicht vor "jetzt". Der Collector schreibt nur
     alle 5 Minuten; mit "jetzt" wuerde ein Sturz je nach Abfragetakt mal
     erkannt und mal uebersehen.
-    Rueckgabe: dict(level, current, reference, delta, elapsed, data_age)
-    level: OK, ALERT, STALE oder NODATA.
+    Optional (slow_drop_c + slow_window): zweite, langsamere Regel, z. B.
+    > 5 Grad in 60 Minuten, fuer langsam offen stehende Fenster.
+    level: OK, ALERT, STALE oder NODATA; rule: fast/slow/None.
     """
-    if not samples:
-        return {"level": "NODATA", "current": None, "reference": None,
+    def empty(level):
+        return {"level": level, "current": None, "reference": None,
                 "delta": 0.0, "elapsed": None, "data_age": None,
-                "reference_ts": None, "current_ts": None}
+                "reference_ts": None, "current_ts": None, "rule": None}
+    if not samples:
+        return empty("NODATA")
     ordered = sorted(samples, key=lambda p: p[0])
     current_ts, current = ordered[-1]
     current = float(current)
     data_age = now - current_ts
     if data_age > stale_after:
-        return {"level": "STALE", "current": current, "reference": current,
-                "delta": 0.0, "elapsed": None, "data_age": data_age,
-                "reference_ts": current_ts, "current_ts": current_ts}
-    reference_ts, reference = current_ts, current
-    for ts, temp in ordered:
-        if ts >= current_ts - window and float(temp) > reference:
-            reference_ts, reference = ts, float(temp)
+        out = empty("STALE")
+        out.update({"current": current, "reference": current,
+                    "data_age": data_age, "reference_ts": current_ts,
+                    "current_ts": current_ts})
+        return out
+
+    def max_in(span):
+        ref_ts, ref = current_ts, current
+        for ts, temp in ordered:
+            if ts >= current_ts - span and float(temp) > ref:
+                ref_ts, ref = ts, float(temp)
+        return ref_ts, ref
+
+    reference_ts, reference = max_in(window)
     delta = reference - current
-    level = "ALERT" if delta > drop_c else "OK"
+    fast_delta = delta
+    rule = None
+    if delta > drop_c:
+        rule = "fast"
+    elif slow_drop_c is not None and slow_window is not None:
+        slow_ts, slow_ref = max_in(slow_window)
+        slow_delta = slow_ref - current
+        if slow_delta > slow_drop_c:
+            reference_ts, reference, delta = slow_ts, slow_ref, slow_delta
+            rule = "slow"
+    level = "ALERT" if rule else "OK"
     return {"level": level, "current": current, "reference": reference,
             "delta": delta, "elapsed": current_ts - reference_ts,
             "data_age": data_age, "reference_ts": reference_ts,
-            "current_ts": current_ts}
+            "current_ts": current_ts, "rule": rule, "fast_delta": fast_delta}
 
 
 def decide(prev, info, drop_c=5.0, reset_margin=1.0):
@@ -102,7 +123,7 @@ def build_body(dev, info, now, tz=None):
         "Jetzt:   %s °C (%s)" % (fmt_c(info["current"]), local(info["current_ts"])),
         "Abfall:  %s °C in %d min" % (fmt_c(info["delta"]), minutes(info["elapsed"])),
         "",
-        "Ein so schneller Abfall spricht fuer ein offenes Fenster oder eine",
+        "Ein solcher Temperaturabfall spricht fuer ein offenes Fenster oder eine",
         "offene Tuer. War das Absicht, ist nichts zu tun. Sonst bitte nachsehen.",
         "",
         "Geprueft: %s" % checked.strftime("%d.%m.%Y %H:%M %Z"),
