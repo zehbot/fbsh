@@ -4,7 +4,7 @@ Eine Seite ohne Anmeldung, die alle erreichbaren HTTP(S)-Dienste im Netz
 `192.168.181.0/24` auflistet. Sie laeuft als Pod im k3s (Namespace `fbsh`);
 davor steht der Apache auf dem Pi.
 
-Stand: 27.12.2026 — Image `inkassodeppen/home:0.1.6`.
+Stand: 31.12.2026 — Image `inkassodeppen/home:0.1.7`.
 
 ## Warum der Umweg ueber den Pi
 
@@ -67,7 +67,8 @@ Auf dem Pi:
 | Datei | Inhalt |
 | --- | --- |
 | `/etc/apache2/conf-available/lan-scan-proxy.conf` | Forward-Proxy 3128 |
-| `/etc/apache2/sites-available/030-home.conf` | vhost home.hase10.de |
+| `/etc/apache2/sites-available/030-home.conf` | vhost home.hase10.de (inkl. `/pi-wlan`) |
+| `/usr/lib/cgi-bin/pi-wlan.cgi` | liefert `{"signal_dbm": ...}` von `iw dev wlan0 link` |
 
 ## Seite
 
@@ -247,6 +248,28 @@ Pruefen:
 kubectl -n fbsh exec deploy/home -- python3 -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8080/api/backofen.json').read().decode())"
 ssh root@192.168.181.13 'curl -sk --resolve home.hase10.de:443:192.168.179.5 https://home.hase10.de/api/backofen.json'
 ```
+
+## WLAN-Pegel des Pi (oben rechts, seit 31.12.2026)
+
+Die Startseite holt per JavaScript `/pi-wlan` (alle 30 s) und zeigt den
+WLAN-Pegel des Pi (`wlan0`, SSID `hase10wrt`) oben rechts:
+
+- **gruen** ab `-60 dBm` (gut), **gelb** bis `-75 dBm` (okay), **rot**
+  darunter (schlecht); ohne Verbindung `WLAN –`.
+- Auf dem Pi liefert `/usr/lib/cgi-bin/pi-wlan.cgi` (CGI, Antwort
+  `{"signal_dbm": -74}`) den Wert aus `iw dev wlan0 link`. Apache:
+  `a2enmod cgi`, im vhost vor dem Balancer:
+
+  ```
+  ProxyPass /pi-wlan !
+  ScriptAlias /pi-wlan /usr/lib/cgi-bin/pi-wlan.cgi
+  <Location "/pi-wlan">
+      Require ip 192.168.179.0/24
+  </Location>
+  ```
+
+  Der Pfad ist vom Heimnetz erreichbar (gleiche Einschraenkung wie die
+  Startseite), damit der Browser ihn same-origin abrufen kann.
 
 ## DNS
 

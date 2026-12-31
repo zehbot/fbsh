@@ -459,10 +459,17 @@ def render_page(snap):
  .title { color: #333; }
  .loc { color: #6a737d; font-size: .8rem; }
  .none { color: #888; }
+ #wlan { position: fixed; top: 1rem; right: 1.2rem; background: #fff;
+         border: 1px solid #d9dde3; border-radius: 6px; padding: .35rem .7rem;
+         font-size: .9rem; font-variant-numeric: tabular-nums; }
+ #wlan.good { color: #1b7f3b; border-color: #9fd3ad; background: #eef8f0; }
+ #wlan.okay { color: #8a5a00; border-color: #e6c97a; background: #fff8e5; }
+ #wlan.bad  { color: #b00020; border-color: #e7a4ae; background: #fff0f2; }
  footer { margin-top: 1.5rem; color: #666; font-size: .85rem; }
 </style>
 </head>
 <body>
+<div id="wlan" title="WLAN-Pegel des Pi">WLAN &hellip;</div>
 <h1>Dienste in 192.168.181.0/24</h1>
 <p><a href="/backofen">Backofen-Status</a></p>
 <div class="meta">""" + html.escape(status) + """</div>
@@ -473,6 +480,33 @@ def render_page(snap):
 """ + "\n".join(rows) + """
 </ul>
 <footer><a href="/rescan">Jetzt neu scannen</a> &middot; <a href="/api/scan.json">JSON</a></footer>
+<script>
+(function () {
+  var el = document.getElementById("wlan");
+  function show(d) {
+    if (!d || d.signal_dbm === null || d.signal_dbm === undefined) {
+      el.textContent = "WLAN \u2013";
+      el.className = "";
+      el.title = "WLAN-Pegel des Pi: unbekannt";
+      return;
+    }
+    var s = d.signal_dbm;
+    var cls = s >= -60 ? "good" : (s >= -75 ? "okay" : "bad");
+    el.textContent = "WLAN " + s + " dBm";
+    el.className = cls;
+    el.title = "WLAN-Pegel des Pi: " + s + " dBm (" +
+      (cls === "good" ? "gut" : cls === "okay" ? "okay" : "schlecht") + ")";
+  }
+  function load() {
+    fetch("/pi-wlan", {cache: "no-store"})
+      .then(function (r) { return r.json(); })
+      .then(show)
+      .catch(function () { show(null); });
+  }
+  load();
+  setInterval(load, 30000);
+})();
+</script>
 </body>
 </html>
 """

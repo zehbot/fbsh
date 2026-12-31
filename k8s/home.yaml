@@ -35,7 +35,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: home
-          image: inkassodeppen/home:0.1.6
+          image: inkassodeppen/home:0.1.7
           ports:
             - name: http
               containerPort: 8080

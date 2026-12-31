@@ -155,5 +155,14 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg["listen_port"], 9000)
 
 
+class PageTests(unittest.TestCase):
+    def test_wlan_badge_und_links(self):
+        html = app.render_page({"results": [], "scanning": False, "started": None,
+                                "finished": None, "duration": None})
+        self.assertIn('id="wlan"', html)
+        self.assertIn("/pi-wlan", html)
+        self.assertIn('href="/backofen"', html)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
