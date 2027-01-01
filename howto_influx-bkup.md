@@ -604,9 +604,9 @@ be restored on its own, without a chain that must be complete.
 
 ## 11. Umzug in den Namespace `fbsh` (Januar 2027)
 
-Die Instanz, die zuvor im Namespace `default` lief, ist ausgefallen (ihr
-Daten-Volume enthielt danach nur noch ein leeres Bolt/Engine - der Verlust lag
-`influxdb01-data-pvc` vor). Ersatz laeuft im Namespace `fbsh`.
+Die Instanz, die zuvor im Namespace `default` lief, ist ausgefallen; ihr
+Daten-Volume (`influxdb01-data-pvc`) enthielt danach nur noch ein leeres
+Bolt/Engine. Ersatz laeuft im Namespace `fbsh`.
 
 ### Was wo liegt
 
