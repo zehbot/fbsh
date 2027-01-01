@@ -202,6 +202,7 @@ Artefacts, all optional:
 | `k8s/influxdb.yaml`, `k8s/influxdb-restore.yaml` — InfluxDB im Namespace `fbsh` (Ersatz für die alte Instanz im `default`) | [howto_influxdb.md](howto_influxdb.md) |
 | `k8s/mosquitto.yaml` — MQTT-Broker für den Stromzähler (`tele/+/SENSOR`), LoadBalancer auf der alten VIP | [howto_mosquitto.md](howto_mosquitto.md) |
 | `k8s/mqtt2influx.yaml` — Abholer MQTT → InfluxDB (Stromzähler), Image `mqtt2influx` | [howto_mqtt2influx.md](howto_mqtt2influx.md) |
+| `k8s/grafana.yaml` — Grafana mit zwei provisionierten Dashboards (Strom, Temperatur) | [howto_grafana.md](howto_grafana.md) |
 
 ```bash
 docker run --rm --env-file private/.env inkassodeppen/fbsh:0.1.4 status

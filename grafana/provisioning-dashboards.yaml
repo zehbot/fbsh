@@ -1,0 +1,13 @@
+# Grafana: laedt alle JSON-Dashboards aus /var/lib/grafana-dashboards (ConfigMap).
+apiVersion: 1
+providers:
+  - name: fbsh
+    orgId: 1
+    folder: fbsh
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana-dashboards
+      foldersFromFilesStructure: false

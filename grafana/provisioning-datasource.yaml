@@ -1,0 +1,17 @@
+# Grafana: InfluxDB-Datasource (Flux). Der Token kommt aus Secret
+# influxdb-backup (Operator-Token) als Umgebungsvariable INFLUX_TOKEN.
+apiVersion: 1
+datasources:
+  - name: InfluxDB
+    uid: influxdb
+    type: influxdb
+    access: proxy
+    isDefault: true
+    url: http://influxdb.fbsh.svc.cluster.local:8086
+    jsonData:
+      version: Flux
+      organization: hase10
+      defaultBucket: hase10bucket01
+      httpMode: POST
+    secureJsonData:
+      token: $INFLUX_TOKEN
