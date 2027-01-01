@@ -1,0 +1,63 @@
+# /home/cbot/fbsh/k8s/influxdb01-rescue.yaml
+#
+# TEMPORAER. Holt die alte InfluxDB aus dem Namespace default kurz zurueck,
+# damit ein frischer Snapshot des Datenstands bis zum Ausfall entsteht.
+# Danach: kubectl -n default delete -f k8s/influxdb01-rescue.yaml
+#
+# Das PVC influxdb01-data-pvc bleibt unangetastet (ReadWriteOnce). Die neue
+# Instanz in fbsh haelt 192.168.179.67 - deshalb hier bewusst nur ein
+# ClusterIP-Service unter eigenem Namen.
+#
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: influxdb01-rescue
+  namespace: default
+  labels:
+    app: influxdb01-rescue
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: influxdb01-rescue
+  template:
+    metadata:
+      labels:
+        app: influxdb01-rescue
+    spec:
+      containers:
+        - name: influxdb
+          image: influxdb:2.8
+          ports:
+            - name: http
+              containerPort: 8086
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/influxdb2
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8086
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: influxdb01-data-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: influxdb01-rescue
+  namespace: default
+spec:
+  type: ClusterIP
+  selector:
+    app: influxdb01-rescue
+  ports:
+    - name: http
+      port: 8086
+      targetPort: 8086
+      protocol: TCP
