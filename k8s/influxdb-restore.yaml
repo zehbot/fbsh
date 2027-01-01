@@ -51,7 +51,7 @@ spec:
                 i=$((i+1)); [ "$i" -gt 120 ] && { echo "timeout: InfluxDB antwortet nicht"; exit 1; }
                 sleep 2
               done
-              STATE=$(curl -s "$H/api/v2/setup")
+              STATE=$(curl -s "$H/api/v2/setup" | tr -d ' \t\n')
               echo "setup-status: $STATE"
               case "$STATE" in
                 *'"allowed":true'*) ;;
