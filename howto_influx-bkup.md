@@ -597,3 +597,54 @@ be restored on its own, without a chain that must be complete.
 - **[howto_import_history.md](howto_import_history.md)** — loading the historic
   CSV export into the same bucket
 - **[README.md](README.md)** — what `fbsh.py` does
+
+
+---
+
+## 11. Umzug in den Namespace `fbsh` (Januar 2027)
+
+Die Instanz, die zuvor im Namespace `default` lief, ist ausgefallen (ihr
+Daten-Volume enthielt danach nur noch ein leeres Bolt/Engine - der Verlust lag
+`influxdb01-data-pvc` vor). Ersatz laeuft im Namespace `fbsh`.
+
+### Was wo liegt
+
+| Objekt | Datei | Zweck |
+|---|---|---|
+| `influxdb-data` (PVC 30 Gi), Deployment `influxdb`, Service `influxdb` | `k8s/influxdb.yaml` | neue Instanz; ServiceLB bindet wieder `<influx-vip>:8086` |
+| Job `influxdb-restore` | `k8s/influxdb-restore.yaml` | einmaliger Restore des juengsten Archivs mit `--full` |
+| Deployment/Service `influxdb01-rescue` | `k8s/influxdb01-rescue.yaml` | temporaer: haengt das alte PVC im `default` ein (nur ClusterIP), um zu pruefen, ob dort noch Daten liegen |
+
+`INFLUX_URL`, `INFLUX_TOKEN`, die Org (`hase10`, ID `64a2b23ca781de24`) und
+alle Bucket-Namen bleiben unveraendert - der Restore mit `--full` bringt Org,
+Buckets und Tokens aus dem Snapshot mit.
+
+### Ablauf (was tatsaechlich gemacht wurde)
+
+1. alten Workload im `default` gestoppt (`scale 0` bzw. Deployment geloescht),
+   alten `LoadBalancer`-Service geloescht - sonst haelt er die VIP weiter
+2. `kubectl -n fbsh apply -f k8s/influxdb.yaml` (leere Instanz, bewusst ohne
+   `DOCKER_INFLUXDB_INIT_*`)
+3. `kubectl -n fbsh apply -f k8s/influxdb-restore.yaml` - der Job prueft
+   `sha256sum -c`, richtet die leere Instanz mit einem Wegwerf-Token ein und
+   faehrt `influx restore ... --full`
+4. Kontrolle mit dem Operator-Token aus Secret `influxdb-backup`
+   (stammt aus demselben Snapshot): `influx org list`, `influx bucket list
+   --org-id <org-id>`, Zaehlungen je Messreihe
+5. Probe-Backup: `kubectl -n fbsh create job --from=cronjob/influxdb-backup
+   influxdb-backup-check` muss `token: accepted` und `done` zeigen
+
+### Was der Restore nicht kann
+
+- Der Snapshot traegt den Stand des letzten `influx backup`-Laufs (hier 02:00
+  Ortszeit). Alles danach bis zum Ausfall fehlt - ausser das alte Daten-Volume
+  ist intakt und laesst sich vorher noch sichern.
+- `--full` ersetzt die Tokens der Zielinstanz. Der Wegwerf-Token aus Schritt 3
+  gilt danach nicht mehr.
+
+### Erwartete Nebenwirkung
+
+Nach einem laengeren Ausfall melden die Watcher einen Datenausfall (z.B.
+`ALARM ... still=17h` in `frostwache`). Das ist die Luecke, kein Fehler. Sobald
+`fbsh-collect` wieder schreibt (`points` im Log), normalisiert sich das.
+
