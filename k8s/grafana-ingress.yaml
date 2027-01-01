@@ -1,0 +1,41 @@
+# /home/cbot/fbsh/k8s/grafana-ingress.yaml
+#
+# Bringt Grafana unter https://grafana.hase10.de ins Heimnetz - ueber den
+# ingress-nginx-Controller (Namespace ingress-nginx, VIP 192.168.179.60).
+#
+# Voraussetzungen:
+#   1. alte Ingress-Definition fuer grafana.hase10.de (liegt im default) loeschen
+#   2. Wildcard-Zertifikat *.hase10.de als Secret in fbsh bereitstellen
+#      (Kopie aus dem Namespace der alten Ingress; Secret-Name unten anpassen):
+#
+#        kubectl -n default get secret <tls-secret> -o json | python3 -c \
+#          "import json,sys; s=json.load(sys.stdin); s['metadata']={'name':s['metadata']['name'],'namespace':'fbsh'}; print(json.dumps(s))" \
+#          | kubectl apply -f -
+#
+#   3. kubectl -n fbsh apply -f k8s/grafana-ingress.yaml
+#
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grafana
+  namespace: fbsh
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "8m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - grafana.hase10.de
+      secretName: hase10-de-tls
+  rules:
+    - host: grafana.hase10.de
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: grafana
+                port:
+                  number: 3000
