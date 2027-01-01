@@ -14,6 +14,7 @@ in der UI geklickt).
 | ConfigMap `grafana-dashboards` | `strom.json`, `temperatur.json` (Quelle: `grafana/` im Repo) |
 | Deployment `grafana` | `grafana/grafana-oss:11.6.5-ubuntu`, uid 472, 1 Replica, Recreate (Tag **ohne** `-ubuntu` ist amd64-only - die Nodes sind aarch64) |
 | Service `grafana` | ClusterIP, Port 3000 |
+| Ingress `grafana` (`k8s/grafana-ingress.yaml`) | Host `grafana.hase10.de` -> `grafana:3000`, TLS `hase10-de-tls`, `ingressClassName: nginx` |
 
 Der Token wird **nicht** im Manifest abgelegt: das Deployment setzt
 `INFLUX_TOKEN` aus Secret `influxdb-backup` (Operator-Token, liest alle
@@ -33,17 +34,33 @@ kubectl -n fbsh get pods -l app=grafana      # 1/1 Running
 
 ## Zugriff
 
-Der Service ist bewusst nur ein ClusterIP (wie die alte Grafana-Instanz im
-`default`). Zugriff vom Laptop:
+Im Heimnetz: **https://grafana.hase10.de** (Login `admin` + Passwort aus
+Secret `grafana-env`).
+
+Der Weg dorthin: DNS `grafana.hase10.de` -> `192.168.179.60` (LoadBalancer des
+`ingress-nginx`-Controllers im Namespace `ingress-nginx`) -> Ingress `grafana`
+im Namespace `fbsh` -> Service `grafana:3000`.
+
+Voraussetzungen im Namespace `fbsh`:
+
+- Ingress `grafana` anwenden: `kubectl -n fbsh apply -f k8s/grafana-ingress.yaml`
+- TLS-Secret `hase10-de-tls` mit dem Wildcard-Zertifikat `*.hase10.de`;
+  Kopie des alten `nginx-tls-cert` aus dem `default`:
 
 ```bash
-kubectl -n fbsh port-forward svc/grafana 3000:3000
-# dann http://localhost:3000  (admin / Passwort aus grafana-env)
+kubectl -n default get secret nginx-tls-cert -o json | python3 -c \
+  "import json,sys; s=json.load(sys.stdin); s['metadata']={'name':'hase10-de-tls','namespace':'fbsh'}; print(json.dumps(s))" \
+  | kubectl apply -f -
 ```
 
-Wer eine eigene Adresse im Heimnetz will, haengt im Service `type: LoadBalancer`
-und eine freie `loadBalancerIP` an (z. B. `<grafana-vip>`; die belegten VIPs:
-`<influx-vip>`, `<mqtt-vip>`, Samba) - die Clients aendern sich dadurch nicht.
+- die alte Ingress `grafana-ingress-tls` im `default` muss weg sein (sie zeigte
+  auf `grafana-clusterip-service`, den es nicht mehr gibt - daher der 503).
+
+Ohne Ingress (z. B. fuer Debugging):
+
+```bash
+kubectl -n fbsh port-forward svc/grafana 3000:3000     # http://localhost:3000
+```
 
 ## Die Dashboards
 
