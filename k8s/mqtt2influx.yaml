@@ -1,0 +1,95 @@
+# /home/cbot/fbsh/k8s/mqtt2influx.yaml
+#
+# Holt die SENSOR-Nachrichten des Stromzaehlers (Tasmota, DWS7612) vom
+# Mosquitto in fbsh ab und schreibt sie in den Verbrauchs-Bucket der InfluxDB.
+# Doku: howto_mqtt2influx.md
+#
+# Secret vorher einmal von Hand anlegen (Werte stehen im alten
+# mqtt-app-config-2 im default bzw. sind aus der Tasmota-Konfiguration bekannt):
+#
+#   kubectl -n fbsh create secret generic mqtt2influx \
+#     --from-literal=MQTT_USER='<user>' \
+#     --from-literal=MQTT_PASSWORD='<passwort>'
+#
+# Der Influx-Zugang kommt aus dem bestehenden Secret fbsh-env; der Token dort
+# darf in beide Buckets schreiben.
+#
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mqtt2influx
+  namespace: fbsh
+  labels:
+    app: mqtt2influx
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: mqtt2influx
+  template:
+    metadata:
+      labels:
+        app: mqtt2influx
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: mqtt2influx
+          image: inkassodeppen/mqtt2influx:0.1.0
+          env:
+            - name: MQTT_HOST
+              value: "192.168.179.64"
+            - name: MQTT_TOPIC
+              value: "tele/+/SENSOR"
+            - name: MQTT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: mqtt2influx
+                  key: MQTT_USER
+            - name: MQTT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mqtt2influx
+                  key: MQTT_PASSWORD
+            - name: INFLUX_URL
+              valueFrom:
+                secretKeyRef:
+                  name: fbsh-env
+                  key: INFLUX_URL
+            - name: INFLUX_ORG
+              valueFrom:
+                secretKeyRef:
+                  name: fbsh-env
+                  key: INFLUX_ORG
+            - name: INFLUX_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: fbsh-env
+                  key: INFLUX_TOKEN
+            - name: INFLUX_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: fbsh-env
+                  key: INFLUX_BUCKET_CONSUMPTION
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 96Mi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

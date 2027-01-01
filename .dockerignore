@@ -3,4 +3,5 @@
 .venv
 private/
 test_fbsh.py
+test_mqtt2influx.py
 __pycache__/
