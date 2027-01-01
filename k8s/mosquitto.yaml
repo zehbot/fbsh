@@ -1,0 +1,121 @@
+# /home/cbot/fbsh/k8s/mosquitto.yaml
+#
+# MQTT-Broker im Namespace fbsh. Ersatz fuer mosquitto-deployment /
+# mosquitto-service im Namespace default (dort scaled 0, seit der
+# Ausfallnacht).
+#
+# Zustandslos: keine Persistence, keine PVCs. Die Messwerte holt der
+# MQTT-Writer (get-mqtt-data-wr-to-db) ab und schreibt sie in die InfluxDB.
+#
+# Vor dem ersten Start einmalig das Passwort-File in den Namespace kopieren
+# (kommt aus dem alten Secret mosquitto-pwfile-secret in default):
+#
+#   kubectl -n default get secret mosquitto-pwfile-secret \
+#     -o jsonpath='{.data.pwfile}' | base64 -d > /tmp/pwfile
+#   kubectl -n fbsh create secret generic mosquitto-pwfile --from-file=pwfile=/tmp/pwfile
+#   shred -u /tmp/pwfile
+#
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mosquitto-config
+  namespace: fbsh
+data:
+  mosquitto.conf: |
+    # Listeners
+    listener 1883
+    listener 9001
+    protocol websockets
+
+    # Persistence: aus - der Broker haelt nur, was gerade kommt
+    persistence false
+
+    # Authentication
+    allow_anonymous false
+    # Points to the file mounted from the Kubernetes Secret
+    password_file /mosquitto/config/pwfile
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mosquitto
+  namespace: fbsh
+  labels:
+    app: mosquitto
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: mosquitto
+  template:
+    metadata:
+      labels:
+        app: mosquitto
+    spec:
+      containers:
+        - name: mosquitto
+          image: eclipse-mosquitto:2
+          ports:
+            - name: mqtt
+              containerPort: 1883
+            - name: ws
+              containerPort: 9001
+          volumeMounts:
+            - name: config-volume
+              mountPath: /mosquitto/config/mosquitto.conf
+              subPath: mosquitto.conf
+              readOnly: true
+            - name: pwfile-volume
+              mountPath: /mosquitto/config/pwfile
+              subPath: pwfile
+              readOnly: true
+          readinessProbe:
+            tcpSocket:
+              port: 1883
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 1883
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: config-volume
+          configMap:
+            name: mosquitto-config
+        - name: pwfile-volume
+          secret:
+            secretName: mosquitto-pwfile
+            items:
+              - key: pwfile
+                path: pwfile
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mosquitto
+  namespace: fbsh
+spec:
+  type: LoadBalancer
+  # k3s-ServiceLB bindet die Adresse; im default muss der alte
+  # mosquitto-service vorher weg, sonst haelt der die VIP weiter.
+  loadBalancerIP: 192.168.179.64
+  selector:
+    app: mosquitto
+  ports:
+    - name: mqtt
+      port: 1883
+      targetPort: 1883
+      protocol: TCP
+    - name: ws
+      port: 9001
+      targetPort: 9001
+      protocol: TCP
