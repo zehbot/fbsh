@@ -597,6 +597,7 @@ be restored on its own, without a chain that must be complete.
 - **[howto_import_history.md](howto_import_history.md)** — loading the historic
   CSV export into the same bucket
 - **[README.md](README.md)** — what `fbsh.py` does
+- **[howto_influxdb.md](howto_influxdb.md)** — die Instanz im Namespace `fbsh`: Aufbau, Erststart, Tag-2
 
 
 ---

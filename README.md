@@ -187,7 +187,7 @@ name mapping, the duplicate guard and how to verify the result — is in
 
 ## Container
 
-Three artefacts, all optional:
+Artefacts, all optional:
 
 | What | Where |
 |---|---|
@@ -198,6 +198,10 @@ Three artefacts, all optional:
 | `k8s/sftp-portal.yaml` — web portal to browse/search/download the SFTP backups | [howto_sftp-portal.md](howto_sftp-portal.md) |
 | `k8s/strombote.yaml`, `k8s/frostwache.yaml` — Verbrauchs- und Frostwache (Strombote mit Mail+SMS), Image `watcher` | [howto_strombote-frostwache.md](howto_strombote-frostwache.md) |
 | `k8s/muellwache.yaml` — Müllabfuhr-Erinnerung, Image `watcher` | [howto_muellwache.md](howto_muellwache.md) |
+| `k8s/home.yaml` — Startseite im Heimnetz (WLAN-Pegel des Pi, Backofen-Status), Image `home` | [howto_home.md](howto_home.md) |
+| `k8s/influxdb.yaml`, `k8s/influxdb-restore.yaml` — InfluxDB im Namespace `fbsh` (Ersatz für die alte Instanz im `default`) | [howto_influxdb.md](howto_influxdb.md) |
+| `k8s/mosquitto.yaml` — MQTT-Broker für den Stromzähler (`tele/+/SENSOR`), LoadBalancer auf der alten VIP | [howto_mosquitto.md](howto_mosquitto.md) |
+| `k8s/mqtt2influx.yaml` — Abholer MQTT → InfluxDB (Stromzähler), Image `mqtt2influx` | [howto_mqtt2influx.md](howto_mqtt2influx.md) |
 
 ```bash
 docker run --rm --env-file private/.env inkassodeppen/fbsh:0.1.4 status
