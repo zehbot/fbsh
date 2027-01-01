@@ -12,7 +12,7 @@ in der UI geklickt).
 | ConfigMap `grafana-datasources` | Datasource *InfluxDB* (Flux, `uid: influxdb`, Org `hase10`, URL `http://influxdb.fbsh.svc.cluster.local:8086`, Token aus `$INFLUX_TOKEN`) |
 | ConfigMap `grafana-dashboards-provider` | laedt JSON-Dateien aus `/var/lib/grafana-dashboards` in Ordner `fbsh` |
 | ConfigMap `grafana-dashboards` | `strom.json`, `temperatur.json` (Quelle: `grafana/` im Repo) |
-| Deployment `grafana` | `grafana/grafana-oss:11.6.5`, uid 472, 1 Replica, Recreate |
+| Deployment `grafana` | `grafana/grafana-oss:11.6.5-ubuntu`, uid 472, 1 Replica, Recreate (Tag **ohne** `-ubuntu` ist amd64-only - die Nodes sind aarch64) |
 | Service `grafana` | ClusterIP, Port 3000 |
 
 Der Token wird **nicht** im Manifest abgelegt: das Deployment setzt

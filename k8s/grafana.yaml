@@ -602,7 +602,9 @@ spec:
         fsGroup: 472
       containers:
         - name: grafana
-          image: grafana/grafana-oss:11.6.5
+          # -ubuntu, weil der Tag 11.6.5 (ohne Suffix) nur amd64 hat; die
+          # Nodes sind aarch64 (Raspberry Pi). 11.6.5-ubuntu bringt arm64 mit.
+          image: grafana/grafana-oss:11.6.5-ubuntu
           env:
             - name: GF_SECURITY_ADMIN_USER
               value: admin
