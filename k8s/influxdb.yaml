@@ -1,0 +1,97 @@
+# /home/cbot/fbsh/k8s/influxdb.yaml
+#
+# InfluxDB 2.8 im Namespace fbsh - Ersatz fuer die Instanz, die im Namespace
+# default lief und ausgefallen ist. Doku: howto_influx-bkup.md, Abschnitt 11.
+#
+# Reihenfolge: erst diese Datei anwenden, dann k8s/influxdb-restore.yaml
+# (der Job wartet selbst auf /health und bricht ab, wenn die Instanz schon
+# eingerichtet ist).
+#
+# Der Dienst antwortet wieder auf 192.168.179.67:8086, damit INFLUX_URL in
+# fbsh-env, die Watcher-Konfigs, das Wetter-Script und das Secret
+# influxdb-backup unveraendert bleiben.
+#
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: influxdb-data
+  namespace: fbsh
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 30Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: influxdb
+  namespace: fbsh
+  labels:
+    app: influxdb
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: influxdb
+  template:
+    metadata:
+      labels:
+        app: influxdb
+    spec:
+      containers:
+        - name: influxdb
+          image: influxdb:2.8
+          ports:
+            - name: http
+              containerPort: 8086
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/influxdb2
+          # Keine DOCKER_INFLUXDB_INIT_*-Variablen: die Instanz muss leer
+          # starten, sonst traegt sie eine eigene Org und der Restore mit
+          # --full kann nicht greifen.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8086
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8086
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: influxdb-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: influxdb
+  namespace: fbsh
+spec:
+  type: LoadBalancer
+  # k3s-ServiceLB bindet diese Adresse auf einem Knoten; sie ist im Heimnetz
+  # frei, seit die alte Instanz weg ist.
+  loadBalancerIP: 192.168.179.67
+  selector:
+    app: influxdb
+  ports:
+    - name: http
+      port: 8086
+      targetPort: 8086
+      protocol: TCP

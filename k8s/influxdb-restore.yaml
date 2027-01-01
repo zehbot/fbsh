@@ -1,0 +1,89 @@
+# /home/cbot/fbsh/k8s/influxdb-restore.yaml
+#
+# Einmaliger Restore des juengsten Snapshots in die neue Instanz (fbsh).
+#
+#   kubectl -n fbsh apply -f k8s/influxdb-restore.yaml
+#   kubectl -n fbsh logs job/influxdb-restore -f
+#
+# Ablauf im Job:
+#   1. auf /health der neuen Instanz warten
+#   2. leere Instanz mit einem Wegwerf-Operator-Token einrichten
+#      (Token/Passwort werden im Job erzeugt, stehen in keinem Manifest)
+#   3. juengstes Archiv von influx-backup-a pruefen (sha256) und entpacken
+#   4. "influx restore --full" - uebernimmt Daten, Org, Buckets und Tokens
+#      aus dem Snapshot; der Wegwerf-Token ist danach ungueltig
+#   5. Buckets und Orgs mit dem Operator-Token aus Secret influxdb-backup
+#      auflisten (der Token stammt aus demselben Snapshot und gilt weiter)
+#
+# Der Job bricht ab, wenn die Instanz schon eingerichtet ist - ein zweiter
+# Lauf wuerde sonst mit einem fremden Token arbeiten.
+#
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: influxdb-restore
+  namespace: fbsh
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: restore
+          image: influxdb:2.8
+          env:
+            - name: INFLUX_HOST
+              value: http://influxdb:8086
+            - name: BACKUP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: influxdb-backup
+                  key: INFLUX_TOKEN
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              H=$(echo "$INFLUX_HOST")
+              echo "warte auf $H/health"
+              i=0
+              until curl -sf "$H/health" >/dev/null; do
+                i=$((i+1)); [ "$i" -gt 120 ] && { echo "timeout: InfluxDB antwortet nicht"; exit 1; }
+                sleep 2
+              done
+              STATE=$(curl -s "$H/api/v2/setup")
+              echo "setup-status: $STATE"
+              case "$STATE" in
+                *'"allowed":true'*) ;;
+                *) echo "ABBRUCH: Instanz ist bereits eingerichtet"; exit 1 ;;
+              esac
+              TOKEN=$(head -c 96 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 64)
+              PW=$(head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)
+              influx setup --host "$H" --username bootstrap --password "$PW" \
+                --org bootstrap --bucket bootstrap --retention 0 --token "$TOKEN" --force
+              SRC=$(ls -t /backup/a/influxdb-*.tar.gz | head -1)
+              BASE=$(basename "$SRC" .tar.gz)
+              echo "archiv: $SRC"
+              ( cd /backup/a && sha256sum -c "$BASE.tar.gz.sha256" )
+              mkdir -p /restore
+              tar -xzf "$SRC" -C /restore
+              echo "entpackt: $(ls /restore)"
+              influx restore "/restore/$BASE/data" --full --host "$H" --token "$TOKEN"
+              echo "== buckets"
+              influx bucket list --host "$H" --token "$BACKUP_TOKEN" --hide-headers
+              echo "== orgs"
+              influx org list --host "$H" --token "$BACKUP_TOKEN" --hide-headers
+              echo "restore fertig"
+          volumeMounts:
+            - name: backup-a
+              mountPath: /backup/a
+              readOnly: true
+            - name: restore
+              mountPath: /restore
+      volumes:
+        - name: backup-a
+          persistentVolumeClaim:
+            claimName: influx-backup-a
+        - name: restore
+          emptyDir:
+            sizeLimit: 2Gi
