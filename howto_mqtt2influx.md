@@ -8,7 +8,7 @@ Der **alte** Abholer (`get-mqtt-data-wr-to-db-deployment-2`, Image
 seit dem Ausfall auf 0 Replicas und das Image ist auf Docker Hub nicht mehr
 abrufbar. Deshalb neu geschrieben - gleiche Messreihen, gleiche Namen.
 
-    Tasmota  --tele/.../SENSOR-->  Mosquitto (fbsh, 192.168.179.64:1883)
+    Tasmota  --tele/.../SENSOR-->  Mosquitto (fbsh, <mqtt-vip>:1883)
                                     |
                                     v
                               mqtt2influx (Deployment, fbsh)
@@ -57,12 +57,12 @@ jede Sekunde; alle paar Minuten zusaetzlich `Total_in` / `Total_out`
 
 | Variable | Beispiel | Bedeutung |
 |---|---|---|
-| `MQTT_HOST` | `192.168.179.64` | Mosquitto (LoadBalancer-Adresse in fbsh) |
+| `MQTT_HOST` | `<mqtt-vip>` | Mosquitto (LoadBalancer-Adresse in fbsh) |
 | `MQTT_PORT` | `1883` | |
 | `MQTT_USER` | | aus Secret `mqtt2influx` |
 | `MQTT_PASSWORD` | | aus Secret `mqtt2influx` |
 | `MQTT_TOPIC` | `tele/+/SENSOR` | Subscribe-Filter |
-| `INFLUX_URL` | `http://192.168.179.67:8086` | aus `fbsh-env` |
+| `INFLUX_URL` | `http://<influx-vip>:8086` | aus `fbsh-env` |
 | `INFLUX_ORG` | `hase10` | aus `fbsh-env` |
 | `INFLUX_BUCKET` | `hase10bucket01` | im Manifest aus `fbsh-env`/`INFLUX_BUCKET_CONSUMPTION` |
 | `INFLUX_TOKEN` | | aus `fbsh-env` |
