@@ -23,7 +23,7 @@ Buckets), die Provisioning-Datei referenziert ihn als `$INFLUX_TOKEN`.
 
 ```bash
 # 1. Admin-Passwort (UI-Login admin / <passwort>)
-kubectl -n fbsh create secret generic grafana-env \\
+kubectl -n fbsh create secret generic grafana-env \
   --from-literal=GF_SECURITY_ADMIN_PASSWORD='<passwort>'
 
 # 2. anwenden
